@@ -4,7 +4,7 @@
                      :grid-items="photoStore.gridItems"
                      :item-size="156"
                      :itemSecondarySize="206"
-                     :items="photoStore.idList"
+                     :items="photoStore.idList ?? []"
                      class="scroller"
                      key-field="id"
                      page-mode
@@ -45,7 +45,7 @@ const filterStore = photoFilterStore();
 const scroller = ref(null);
 const photogrid = ref(null);
 
-photoStore.idList = (await getPicIds()).data;
+photoStore.idList = (await getPicIds()).data ?? [];
 // console.log(photoStore.idList);
 photoStore.otherCount = await getPicsCount(!filterStore.trashed);
 
@@ -69,7 +69,7 @@ function photosChanged() {
     console.log('onAction store ' + store + ' name ' + name + ' args ' + args);
     after(async (result) => {
       console.log('store changed... ' + result);
-      let newList = (await getPicIds()).data;
+      let newList = (await getPicIds()).data ?? [];
       photoStore.idList = newList;
       window.document.title = "My Photo Manager(" + photoStore.idList.length + ")";
       let otherCount = await getPicsCount(!filterStore.trashed);

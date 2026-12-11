@@ -170,37 +170,27 @@ export function getPicsFolderList(parentId: number, trashed: boolean, star: bool
   });
 }
 
-export function getPics(start: number, size: number) {
+export async function getPics(start: number, size: number) {
   const store = photoFilterStore();
   let req = {start: start, size: size};
   Object.assign(req, store.$state);
 
-  return request.post<PhotosResult>({
+  const result = await request.post<PhotosResult>({
     url: Api.PicsList,
     data: req,
   });
+  return {...result, data: result?.data ?? []};
 }
 
-export function getPicIds() {
+export async function getPicIds() {
   const store = photoFilterStore();
   let req = {idOnly: true};
   console.log(store.$state);
   Object.assign(req, store.$state);
-  /*
-  return fetch('/api/' + Api.PicsList, {
-    method: 'POST',
-    headers: {
-      "Content-Type": "application/json;charset=UTF-8"
-    },
-    body: JSON.stringify(req),
-  }).then(res => {
-    return res.json()
-  });
 
-   */
-
-  return request.post<PhotosResult>({
+  const result = await request.post<PhotosResult>({
     url: Api.PicsList,
     data: req,
   });
+  return {...result, data: result?.data ?? []};
 }

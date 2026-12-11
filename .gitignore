@@ -1,5 +1,6 @@
 target/
 .idea
+.run/
 *.iml
 
 /mpm-server/src/main/resources/application.properties

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"mpm-go/model"
 	"strconv"
@@ -38,18 +39,52 @@ func validOrderColumn(col string) string {
 }
 
 type GetPicsRequest struct {
-	Star     bool   `json:"star"`
-	Video    bool   `json:"video"`
-	Trashed  bool   `json:"trashed"`
-	IdOnly   bool   `json:"id_only"`
-	Start    int    `json:"start"`
-	FaceId   int    `json:"face_id"`
-	IdRank   int    `json:"id_rank"`
-	Size     int    `json:"size" default:"75"`
-	DateKey  string `json:"date_key"`
-	Path     string `json:"path"`
-	Tag      string `json:"tag"`
-	Order    string `json:"order" default:"id"`
+	Star    bool   `json:"star"`
+	Video   bool   `json:"video"`
+	Trashed bool   `json:"trashed"`
+	IdOnly  bool   `json:"id_only"`
+	Start   int    `json:"start"`
+	FaceId  int    `json:"face_id"`
+	IdRank  int    `json:"id_rank"`
+	Size    int    `json:"size"`
+	DateKey string `json:"date_key"`
+	Path    string `json:"path"`
+	Tag     string `json:"tag"`
+	Order   string `json:"order" default:"id"`
+}
+
+// 新前端用 camelCase（idOnly/dateKey/faceId/idRank），Go 页面仍用 snake_case。
+// 两边都收下，避免 idOnly 被丢掉后走到 limit 0,0，把 data 编成 null。
+func (req *GetPicsRequest) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	copyJSONAlias(raw, "idOnly", "id_only")
+	copyJSONAlias(raw, "dateKey", "date_key")
+	copyJSONAlias(raw, "faceId", "face_id")
+	copyJSONAlias(raw, "idRank", "id_rank")
+
+	normalized, err := json.Marshal(raw)
+	if err != nil {
+		return err
+	}
+	type plain GetPicsRequest
+	var decoded plain
+	if err := json.Unmarshal(normalized, &decoded); err != nil {
+		return err
+	}
+	*req = GetPicsRequest(decoded)
+	return nil
+}
+
+func copyJSONAlias(raw map[string]json.RawMessage, from, to string) {
+	if _, exists := raw[to]; exists {
+		return
+	}
+	if value, ok := raw[from]; ok {
+		raw[to] = value
+	}
 }
 
 func getPics(c *gin.Context) {
@@ -62,6 +97,9 @@ func getPics(c *gin.Context) {
 	// 如果 order 为空，设置默认值为 -id
 	if req.Order == "" {
 		req.Order = "-id"
+	}
+	if req.Size <= 0 {
+		req.Size = 75
 	}
 	desc := strings.HasPrefix(req.Order, "-")
 	if desc {
@@ -139,7 +177,7 @@ func getPics(c *gin.Context) {
 				"total_rows": total,
 				"start_row":  req.Start,
 				"end_row":    req.Start + len(results),
-				"data":       results}})
+				"data":       nonNilSlice(results)}})
 		} else {
 			sql += fmt.Sprintf(" limit %d, %d", req.Start, req.Size)
 			l.Info("sql is ", sql)
@@ -154,7 +192,7 @@ func getPics(c *gin.Context) {
 				"total_rows": total,
 				"start_row":  req.Start,
 				"end_row":    req.Start + len(results),
-				"data":       results}})
+				"data":       nonNilSlice(results)}})
 		}
 	} else {
 		/*
@@ -176,6 +214,13 @@ func getPics(c *gin.Context) {
 	}
 }
 
+func nonNilSlice[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
+
 func addThumbField(records []*model.TPhoto) []*model.TPhoto {
 	for _, r := range records {
 		r.Thumb = getThumbUrl(r.Name, int64(r.Rotate))
@@ -195,17 +240,17 @@ func getThumbUrl(name string, rotate int64) string {
 }
 
 type UpdateImageRequest struct {
-	ID          int              `json:"id"`
-	Star        *bool            `json:"star"`
-	Trashed     *bool            `json:"trashed"`
-	Activity    *int             `json:"activity"`
-	Longitude   *float64         `json:"longitude"`
-	Latitude    *float64         `json:"latitude"`
-	Tags        *string          `json:"tags"`
-	TakenDate   *model.DateTime  `json:"taken_date"`
-	Description *string          `json:"description"`
-	Address     *string          `json:"address"`
-	Rotate      *int             `json:"rotate"`
+	ID          int             `json:"id"`
+	Star        *bool           `json:"star"`
+	Trashed     *bool           `json:"trashed"`
+	Activity    *int            `json:"activity"`
+	Longitude   *float64        `json:"longitude"`
+	Latitude    *float64        `json:"latitude"`
+	Tags        *string         `json:"tags"`
+	TakenDate   *model.DateTime `json:"taken_date"`
+	Description *string         `json:"description"`
+	Address     *string         `json:"address"`
+	Rotate      *int            `json:"rotate"`
 }
 
 func updateImage(c *gin.Context) {
@@ -313,7 +358,7 @@ func updatePhotoActivity(req *UpdateImageRequest) {
 // fixZeroDimensionPhotos 修复宽高为0的图片和视频
 func fixZeroDimensionPhotos(c *gin.Context) {
 	l.Info("Starting to fix photos/videos with zero dimensions")
-	
+
 	total, success, err := fixPhotosWithZeroDimensions()
 	if err != nil {
 		l.Error("Failed to fix photos/videos:", err)
@@ -360,4 +405,3 @@ func forceFixPhotoByIdApi(c *gin.Context) {
 		"photo":   photos[0],
 	}})
 }
-
