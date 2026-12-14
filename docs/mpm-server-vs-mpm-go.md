@@ -1,6 +1,6 @@
 # mpm-server 有、mpm-go 没有的功能
 
-对比范围是两个后端：`mpm-server`（Spring Boot）和 `mpm-go`（Gin）。前端 `mpm-vue3`、`mpm-go/web` 只用来判断某条接口现在还有没有人调用。
+对比范围是两个后端：`mpm-server`（Spring Boot）和 `mpm-go`（Gin）。前端 `mpm-vue3`、`web` 只用来判断某条接口现在还有没有人调用。
 
 两边都已经具备的能力不再展开：照片列表与筛选、上传与去重、黑名单、回收站与清空进度、文件夹移动与合并、标签、活动、用户登录与管理、人脸检测/命名/合并、地图 GeoJSON、COS 代理、视频转码。`mpm-go` 另有的接口（按 id 取照片、删除活动、宽高为 0 的修复、强制修复）也不在本文范围内。
 
@@ -12,7 +12,7 @@
 
 | 接口 | Java 行为 | 现状 |
 | --- | --- | --- |
-| `POST /api/getParentPathsForPhoto` | 传入照片 id，返回这张照片所在的各个父目录（`t_files`） | `mpm-vue3`、`mpm-go/web` 都没有调用 |
+| `POST /api/getParentPathsForPhoto` | 传入照片 id，返回这张照片所在的各个父目录（`t_files`） | `mpm-vue3`、`web` 都没有调用 |
 | `POST /api/getFolderPaths` | 传入目录 id，沿 `parentId` 走到根，返回从根到该目录的 id 列表 | 同上，没有调用方 |
 | `POST /api/getPicIndex` | 在与 `getPics` 相同的筛选、排序条件下，返回某张照片的下标（从 0 开始） | 同上。实现依赖 `getPics` 在带 `idRank` 时用 `rank() over (...)` 算出名次 |
 | `POST /api/loadMarkers` | 返回未删除且 `latitude is not null` 的照片：`id, name, latitude, longitude, rotate` | 地图实际走的是两边都有的 `GET /geo_json_api/loadMarkersGeoJson`。`mpm-vue3` 里 `loadMarkers()` 已写好，`PhotoMap.vue` 中的调用被注释 |
@@ -614,7 +614,7 @@ public int trashPhotos(@RequestBody List<String> names) {
 }
 ```
 
-Go 的 body 是数字 `id` 数组，条件是 `id in (?)`。`mpm-vue3` 传的是 `name`，`mpm-go/web` 传的是 `id`。功能都在，旧前端不能直接打到 Go 的这个接口上。
+Go 的 body 是数字 `id` 数组，条件是 `id in (?)`。`mpm-vue3` 传的是 `name`，`web` 传的是 `id`。功能都在，旧前端不能直接打到 Go 的这个接口上。
 
 ## 4. 不计入缺失
 

@@ -6,8 +6,9 @@ My Photo Manager，个人相册管理
 
 ## 软件架构
 
-- 后端使用 go + gin + gorm
-- 前端使用 vue3 + TDesign
+- 后端在 `mpm-go`，使用 go + gin + gorm
+- 前端在 `web`，使用 vue3 + TDesign
+- Android 客户端在 `apps`
 - 图片存储采用腾讯云 COS，需要自行购买
 
 ## 开发
@@ -15,8 +16,10 @@ My Photo Manager，个人相册管理
 1. 准备好数据库，按/mpm-server/src/main/sql目录下的版本次序执行sql语句
 2. 在本地 resources 目录下建立 application.properties 文件，参考 /mpm-server/src/main/resources/application.properties.template
 3. 其中的 isDev要设置为true
-4. 后端使用 go run . 来运行
-5. 前端使用 npm run dev 来运行
+4. 在 `mpm-go` 目录执行 `go run .` 启动后端
+5. 在 `web` 目录执行 `npm install`，再执行 `npm run dev` 启动前端
+6. 在仓库根目录执行 `./dev.sh` 会编译并重启后端和前端
+7. Android 客户端用 Android Studio 打开 `apps` 目录
 
 ## 本地部署
 

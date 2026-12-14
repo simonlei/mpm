@@ -150,10 +150,10 @@ git pull origin master
 # 重新编译Go程序
 go build -o mpm-go
 
-# 编译前端代码
-cd web
+# 编译前端代码（web 在仓库根目录，与 mpm-go 同级）
+cd ../web
 npm run build
-cd ..
+cd ../mpm-go
 ```
 
 ### 3. 启动服务

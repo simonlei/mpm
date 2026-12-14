@@ -1976,7 +1976,7 @@ keytool -genkey -v -keystore mpm-release.keystore -alias mpm -keyalg RSA -keysiz
 **下一步操作**:
 1. 🔐 **生成签名密钥**（首次使用）
    ```bash
-   cd D:/work/mpm/mpm-go/apps
+   cd D:/work/mpm/apps
    keytool -genkey -v -keystore mpm-release.keystore -alias mpm -keyalg RSA -keysize 2048 -validity 10000
    ```
 

@@ -1,8 +1,8 @@
 git pull
-cd mpm-go/web
+cd web
 npm install
 npm run build
-cd ../..
+cd ..
 cd mpm-server
 cp ../../config/application.properties src/main/resources
 mvn clean package -DskipTests
@@ -13,7 +13,7 @@ mkdir -p bak
 mv `ls -1 mpm-server-*.jar | head -n1` bak/mpm.jar.`date "+%Y.%m.%d"`
 mv web bak/web.`date "+%Y.%m.%d"`
 mv ../mpm/mpm-server/target/mpm-server-*.jar .
-cp -R ../mpm/mpm-go/web/dist/ web
+cp -R ../mpm/web/dist/ web
 # start jetty
 java -jar `ls -1 mpm-server-*.jar | head -n1` > nohup.log &
 #nohup java -Djetty.http.port=27277 -DSTOP.PORT=27077 -DSTOP.KEY=stop123 -jar start.jar  > nohup.log &

@@ -16,7 +16,7 @@ npm -v   # 需要 >= 7
 ## 二、安装依赖
 
 ```bash
-cd /root/mpm/mpm-go/web
+cd /root/mpm/web
 npm install
 ```
 
@@ -42,7 +42,7 @@ cd /root/mpm/mpm-go
 ### 2. 启动前端开发服务
 
 ```bash
-cd /root/mpm/mpm-go/web
+cd /root/mpm/web
 npm run dev
 ```
 
@@ -91,7 +91,7 @@ server {
     server_name your-domain.com;
     
     location / {
-        root /path/to/mpm-go/web/dist;
+        root /path/to/web/dist;
         try_files $uri $uri/ /index.html;
     }
     
@@ -118,7 +118,7 @@ server {
 修改后端 `main.go` 中的静态文件路径：
 
 ```go
-base := "/path/to/mpm-go/web/dist"
+base := "/path/to/web/dist"
 ```
 
 然后重启后端服务，直接通过 http://localhost:8080 访问。

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一键启动 / 重启本地开发环境：先 mpm-go，再 mpm-go/web 的 npm run dev。
+# 一键启动 / 重启本地开发环境：先 mpm-go，再 web 的 npm run dev。
 # 再次执行会停掉已有前后端进程，然后按同样顺序重新启动。
 set -euo pipefail
 set -m
@@ -7,14 +7,14 @@ set -m
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN_DIR="${ROOT}/.run"
 GO_DIR="${ROOT}/mpm-go"
-WEB_DIR="${ROOT}/mpm-go/web"
+WEB_DIR="${ROOT}/web"
 GO_BIN="${RUN_DIR}/mpm-go"
 GO_PID_FILE="${RUN_DIR}/mpm-go.pid"
 WEB_PID_FILE="${RUN_DIR}/mpm-go-web.pid"
 GO_LOG="${RUN_DIR}/mpm-go.log"
 WEB_LOG="${RUN_DIR}/mpm-go-web.log"
 WEB_PORT=3000
-# 旧脚本启动的 mpm-vue3，切到 mpm-go/web 后第一次重启时清掉。
+# 旧脚本启动的 mpm-vue3，切到 web 后第一次重启时清掉。
 LEGACY_VUE_PID_FILE="${RUN_DIR}/mpm-vue3.pid"
 LEGACY_VUE_PORT=3002
 
@@ -109,7 +109,7 @@ if [[ ! -d "${WEB_DIR}/node_modules" ]]; then
 fi
 
 echo "==> 停止已有前后端"
-stop_group "${WEB_PID_FILE}" "mpm-go/web"
+stop_group "${WEB_PID_FILE}" "web"
 stop_group "${LEGACY_VUE_PID_FILE}" "mpm-vue3"
 stop_group "${GO_PID_FILE}" "mpm-go"
 stop_port "${WEB_PORT}" "前端"
@@ -129,10 +129,10 @@ disown "${GO_PID}" 2>/dev/null || true
 popd >/dev/null
 wait_listen "${GO_PORT}" "${GO_PID}" "${GO_LOG}" "mpm-go" 60
 
-echo "==> 启动 mpm-go/web (npm run dev) :${WEB_PORT}"
+echo "==> 启动 web (npm run dev) :${WEB_PORT}"
 {
   echo
-  echo "===== $(date '+%F %T') start mpm-go/web ====="
+  echo "===== $(date '+%F %T') start web ====="
 } >>"${WEB_LOG}"
 pushd "${WEB_DIR}" >/dev/null
 nohup npm run dev >>"${WEB_LOG}" 2>&1 < /dev/null &
@@ -140,7 +140,7 @@ WEB_PID=$!
 echo "${WEB_PID}" >"${WEB_PID_FILE}"
 disown "${WEB_PID}" 2>/dev/null || true
 popd >/dev/null
-wait_listen "${WEB_PORT}" "${WEB_PID}" "${WEB_LOG}" "mpm-go/web" 120
+wait_listen "${WEB_PORT}" "${WEB_PID}" "${WEB_LOG}" "web" 120
 
 echo
 echo "已启动"

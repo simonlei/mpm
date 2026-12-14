@@ -20,7 +20,7 @@ class ContentTypeTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         
         // 测试文件路径
-        val testFile = File("D:/work/mpm/mpm-go/apps/app/src/test/6f11c687-ebba-4e6c-b2b8-df9280316777.jpg")
+        val testFile = File("D:/work/mpm/apps/app/src/test/6f11c687-ebba-4e6c-b2b8-df9280316777.jpg")
         
         if (!testFile.exists()) {
             println("文件不存在: ${testFile.absolutePath}")

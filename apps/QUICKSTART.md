@@ -30,14 +30,14 @@ MPM (My Photo Manager) 是一个功能完整的照片管理Android应用，目�
 
 ```bash
 git clone <repository-url>
-cd mpm-go/apps
+cd apps
 ```
 
 ### 3. 打开项目
 
 1. 启动 Android Studio
 2. 选择 "Open an Existing Project"
-3. 选择 `mpm-go/apps` 目录
+3. 选择 `apps` 目录
 4. 等待 Gradle 同步完成
 
 ### 4. 运行应用

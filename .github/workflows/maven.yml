@@ -28,16 +28,15 @@ jobs:
         # npm run build
         cd mpm-go
         CGO_ENABLED=0 go build
-        cd web
+        cd ../web
         npm install
         npm run build
-        cd ..
         cd ..
         mkdir docker
         cd docker
         mkdir logs
         #        cp -R ../mpm-vue3/dist web
-        cp -R ../mpm-go/web/dist web
+        cp -R ../web/dist web
         cp ../mpm-go/mpm-go .
         cp ../entrypoint.sh .
         echo '

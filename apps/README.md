@@ -92,7 +92,7 @@ UI组件模块，提供可复用的Compose组件和主题配置：
 1. 克隆项目
 ```bash
 git clone <repository-url>
-cd mpm-go/apps
+cd apps
 ```
 
 2. 打开Android Studio，选择 "Open an Existing Project"，选择 `apps` 目录
