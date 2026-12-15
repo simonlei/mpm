@@ -37,7 +37,17 @@
               :style="getFaceBoxStyle(face)"
               @click.stop="editFaceName(face)"
             >
-              <div class="face-name">{{ face.name || '未命名' }}</div>
+              <div class="face-name">
+                <span>{{ face.name || '未命名' }}</span>
+                <button
+                  type="button"
+                  class="face-box-close"
+                  title="删除这个人脸"
+                  @click.stop="confirmRemoveFace(face)"
+                >
+                  <t-icon name="close" size="12px" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -202,6 +212,18 @@
           <template #icon><t-icon name="usergroup" /></template>
           {{ showFaceBoxes ? '隐藏圈人' : '圈人' }}
         </t-button>
+
+        <t-button
+          v-if="photo.media_type !== 'video'"
+          theme="default"
+          variant="outline"
+          block
+          :loading="rescanningFaces"
+          @click="rescanFaces"
+        >
+          <template #icon><t-icon name="refresh" /></template>
+          重新扫描人脸
+        </t-button>
         
         <t-button
           v-if="!photo.activity"
@@ -309,15 +331,26 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
-import { MessagePlugin } from 'tdesign-vue-next'
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import { 
   Photo, 
   FaceForPhoto, 
   getFacesForPhotoApi, 
+  removePhotoFaceInfoApi,
+  rescanFaceApi,
   updateFaceApi,
   updateImageApi,
   createOrUpdateActivityApi
 } from '@/api'
+import {
+  DUPLICATE_FACE_NAME_MESSAGE,
+  applyFaceRename,
+  dropFaceBox,
+  isDuplicateFaceName,
+  removeFaceInfoRequest,
+  renameFaceRequest,
+  rescanFaceRequest,
+} from '@/face/actions'
 import {
   activityDraftFromPhoto,
   activityFormError,
@@ -351,6 +384,7 @@ const layoutClass = computed(() => {
 // 人脸圈选功能
 const showFaceBoxes = ref(false)
 const loadingFaces = ref(false)
+const rescanningFaces = ref(false)
 const facesForPhoto = ref<FaceForPhoto[]>([])
 
 // 编辑功能
@@ -367,7 +401,8 @@ const editFaceNameVisible = ref(false)
 const savingFaceName = ref(false)
 const editFaceNameForm = ref({
   face_id: 0,
-  name: ''
+  name: '',
+  previousName: '',
 })
 
 const activityDialogVisible = ref(false)
@@ -576,34 +611,100 @@ const getFaceBoxStyle = (face: FaceForPhoto) => {
 const editFaceName = (face: FaceForPhoto) => {
   editFaceNameForm.value = {
     face_id: face.face_id,
-    name: face.name || ''
+    name: face.name || '',
+    previousName: face.name || '',
   }
   editFaceNameVisible.value = true
 }
 
 // 保存人脸名字
 const saveFaceName = async () => {
-  if (savingFaceName.value) return
-  
+  if (savingFaceName.value) return false
+  const request = renameFaceRequest(
+    editFaceNameForm.value.face_id,
+    editFaceNameForm.value.previousName,
+    editFaceNameForm.value.name,
+  )
+  if (!request) {
+    editFaceNameVisible.value = false
+    return
+  }
+
   savingFaceName.value = true
   try {
-    await updateFaceApi({
-      face_id: editFaceNameForm.value.face_id,
-      name: editFaceNameForm.value.name || undefined
-    })
-    
-    const faceIndex = facesForPhoto.value.findIndex(f => f.face_id === editFaceNameForm.value.face_id)
-    if (faceIndex !== -1) {
-      facesForPhoto.value[faceIndex].name = editFaceNameForm.value.name
+    const res = await updateFaceApi(request)
+    if (isDuplicateFaceName(res.data)) {
+      MessagePlugin.error(DUPLICATE_FACE_NAME_MESSAGE)
+      return false
     }
-    
+    if (res.code !== 0 || res.data !== true) {
+      MessagePlugin.error('保存失败')
+      return false
+    }
+
+    facesForPhoto.value = applyFaceRename(facesForPhoto.value, request.face_id, request.name)
     MessagePlugin.success('保存成功')
     editFaceNameVisible.value = false
   } catch (error) {
     console.error('Save face name error:', error)
     MessagePlugin.error('保存失败')
+    return false
   } finally {
     savingFaceName.value = false
+  }
+}
+
+const confirmRemoveFace = (face: FaceForPhoto) => {
+  const dialog = DialogPlugin.confirm({
+    header: '删除这个人脸？',
+    body: '确定删除当前人脸？',
+    confirmBtn: '确认',
+    cancelBtn: '取消',
+    zIndex: 3000,
+    onConfirm: () => {
+      dialog.destroy()
+      removeFaceBox(face)
+    },
+  })
+}
+
+const removeFaceBox = async (face: FaceForPhoto) => {
+  try {
+    const res = await removePhotoFaceInfoApi(removeFaceInfoRequest(face.id))
+    if (res.code !== 0) {
+      MessagePlugin.error('删除失败')
+      return
+    }
+    facesForPhoto.value = dropFaceBox(facesForPhoto.value, face.id)
+  } catch (error) {
+    console.error('Remove face box error:', error)
+    MessagePlugin.error('删除失败')
+  }
+}
+
+const rescanFaces = async () => {
+  if (rescanningFaces.value) return
+  rescanningFaces.value = true
+  try {
+    const res = await rescanFaceApi(rescanFaceRequest(props.photo.id))
+    if (res.code !== 0 || res.data !== true) {
+      MessagePlugin.error('重新扫描人脸失败')
+      return
+    }
+    const faces = await getFacesForPhotoApi({ id: props.photo.id })
+    if (faces.code === 0 && faces.data) {
+      facesForPhoto.value = faces.data
+      showFaceBoxes.value = true
+      MessagePlugin.success('重新扫描人脸成功')
+      if (faces.data.length === 0) {
+        MessagePlugin.info('该照片未检测到人脸')
+      }
+    }
+  } catch (error) {
+    console.error('Rescan face error:', error)
+    MessagePlugin.error('重新扫描人脸失败')
+  } finally {
+    rescanningFaces.value = false
   }
 }
 
@@ -890,6 +991,24 @@ onUnmounted(() => {
   transform: scale(1.02);
 }
 
+.face-box-close {
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+}
+
+.face-box-close:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
 .face-name {
   position: absolute;
   bottom: -24px;
@@ -897,7 +1016,7 @@ onUnmounted(() => {
   transform: translateX(-50%);
   background: rgba(0, 82, 217, 0.9);
   color: white;
-  padding: 2px 8px;
+  padding: 2px 4px 2px 8px;
   border-radius: 4px;
   font-size: 12px;
   font-weight: 500;
@@ -906,6 +1025,9 @@ onUnmounted(() => {
   backdrop-filter: blur(4px);
   cursor: pointer;
   transition: all 0.2s;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .face-name:hover {

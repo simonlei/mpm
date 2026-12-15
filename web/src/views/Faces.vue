@@ -54,6 +54,15 @@
               <t-button
                 size="small"
                 variant="text"
+                title="合并到已有的人"
+                @click="openMergeFace(face)"
+              >
+                <t-icon name="user-transmit" />
+              </t-button>
+
+              <t-button
+                size="small"
+                variant="text"
                 @click="editFace(face)"
               >
                 <t-icon name="edit" />
@@ -87,6 +96,17 @@
         :show-activity-action="false"
         @total-count-change="handleTotalCountChange"
       >
+        <template #extra-viewer-actions="{ photo }">
+          <t-button
+            v-if="selectedFace"
+            block
+            variant="outline"
+            :loading="settingDefaultFace"
+            @click="setDefaultFace(photo.id)"
+          >
+            设置当前为默认人脸
+          </t-button>
+        </template>
         <template #filters>
           <t-tag v-if="photoFilter.trashed" theme="warning" variant="light">回收站</t-tag>
           <t-tag
@@ -123,6 +143,22 @@
         </t-form-item>
       </t-form>
     </t-dialog>
+
+    <t-dialog
+      v-model:visible="mergeVisible"
+      header="合并人脸"
+      attach="body"
+      :z-index="2600"
+      :on-confirm="confirmMerge"
+      :confirm-btn="{ loading: merging, content: '合并' }"
+    >
+      <t-select
+        v-model="mergeTargetId"
+        filterable
+        placeholder="选择要合并到的人"
+        :options="mergeOptions"
+      />
+    </t-dialog>
   </div>
 </template>
 
@@ -131,11 +167,22 @@ import { ref, reactive, computed, onMounted, nextTick, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import {
   getFacesApi,
+  getFacesWithNameApi,
+  mergeFaceApi,
   updateFaceApi,
   getPicsApi,
   Face,
   FacesResponse
 } from '@/api'
+import {
+  DUPLICATE_FACE_NAME_MESSAGE,
+  faceAfterMerge,
+  faceEditRequest,
+  isDuplicateFaceName,
+  mergeFaceOptions,
+  mergeFaceRequest,
+  representativeFaceRequest,
+} from '@/face/actions'
 import PhotoGridView from '@/components/PhotoGridView.vue'
 import { usePhotoFilterStore } from '@/stores/photo-filter'
 
@@ -164,9 +211,17 @@ const saving = ref(false)
 const editForm = reactive({
   face_id: 0,
   name: '',
+  previousName: '',
   hidden: false,
   collected: false
 })
+
+const mergeVisible = ref(false)
+const merging = ref(false)
+const mergeFromId = ref(0)
+const mergeTargetId = ref<number | undefined>()
+const mergeOptions = ref<{ label: string; value: number }[]>([])
+const settingDefaultFace = ref(false)
 
 const emptyText = computed(() => {
   if (!selectedFace.value) {
@@ -248,28 +303,107 @@ const handleTotalCountChange = (delta: number) => {
 const editFace = (face: Face) => {
   editForm.face_id = face.face_id
   editForm.name = face.name
+  editForm.previousName = face.name
   editForm.hidden = !!face.hidden
   editForm.collected = !!face.collected
   editVisible.value = true
 }
 
+const refreshSelectedFace = () => {
+  if (!selectedFace.value) return
+  const updated = faceData.faces.find((face) => face.face_id === selectedFace.value?.face_id)
+  if (updated) selectedFace.value = updated
+}
+
 // 保存人脸
 const saveFace = async () => {
+  if (saving.value) return false
+  const request = faceEditRequest(editForm, editForm.previousName)
   saving.value = true
   try {
-    await updateFaceApi({
-      face_id: editForm.face_id,
-      name: editForm.name || undefined,
-      hidden: editForm.hidden,
-      collected: editForm.collected
-    })
+    const res = await updateFaceApi(request)
+    if (request.name && isDuplicateFaceName(res.data)) {
+      MessagePlugin.error(DUPLICATE_FACE_NAME_MESSAGE)
+      return false
+    }
+    if (res.code !== 0 || res.data !== true) {
+      MessagePlugin.error('保存失败')
+      return false
+    }
     MessagePlugin.success('保存成功')
     editVisible.value = false
-    loadFaces()
+    await loadFaces()
+    refreshSelectedFace()
   } catch (error) {
     console.error('Save face error:', error)
+    return false
   } finally {
     saving.value = false
+  }
+}
+
+const openMergeFace = async (face: Face) => {
+  mergeFromId.value = face.face_id
+  mergeTargetId.value = undefined
+  try {
+    const res = await getFacesWithNameApi()
+    const options = mergeFaceOptions(res.code === 0 && res.data ? res.data : [], face.face_id)
+    if (options.length === 0) {
+      MessagePlugin.warning('没有可合并的人')
+      return
+    }
+    mergeOptions.value = options
+    mergeVisible.value = true
+  } catch (error) {
+    console.error('Load named faces error:', error)
+  }
+}
+
+const confirmMerge = async () => {
+  if (merging.value) return false
+  const request = mergeFaceRequest(mergeFromId.value, mergeTargetId.value)
+  if (!request) {
+    MessagePlugin.warning('请选择要合并到的人')
+    return false
+  }
+  const targetName = mergeOptions.value.find((option) => option.value === request.to)?.label ?? ''
+  merging.value = true
+  try {
+    const res = await mergeFaceApi(request)
+    if (res.code !== 0 || res.data !== true) {
+      MessagePlugin.error('合并失败')
+      return false
+    }
+    MessagePlugin.success('已合并人脸数据')
+    mergeVisible.value = false
+    await loadFaces()
+    await selectFace(faceAfterMerge(faceData.faces, request.to, targetName))
+  } catch (error) {
+    console.error('Merge face error:', error)
+    return false
+  } finally {
+    merging.value = false
+  }
+}
+
+const setDefaultFace = async (photoId: number) => {
+  if (settingDefaultFace.value) return
+  const request = representativeFaceRequest(selectedFace.value?.face_id, photoId)
+  if (!request) return
+  settingDefaultFace.value = true
+  try {
+    const res = await updateFaceApi(request)
+    if (res.code !== 0 || res.data !== true) {
+      MessagePlugin.error('设置人脸失败')
+      return
+    }
+    MessagePlugin.success('设置人脸成功')
+    await loadFaces()
+    refreshSelectedFace()
+  } catch (error) {
+    console.error('Set default face error:', error)
+  } finally {
+    settingDefaultFace.value = false
   }
 }
 
