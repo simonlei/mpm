@@ -12,6 +12,26 @@
           <t-button size="small" variant="text" @click="clearSelection">
             清除选择
           </t-button>
+          <t-dropdown v-if="!trashed" trigger="click" :min-column-width="148">
+            <t-button size="small" variant="outline">
+              修改选中
+              <t-icon name="chevron-down" />
+            </t-button>
+            <t-dropdown-menu>
+              <t-dropdown-item @click="openBatchEdit('date')">
+                <template #prefix-icon><t-icon name="time" /></template>
+                修改时间
+              </t-dropdown-item>
+              <t-dropdown-item @click="openBatchEdit('description')">
+                <template #prefix-icon><t-icon name="edit" /></template>
+                修改描述
+              </t-dropdown-item>
+              <t-dropdown-item @click="openBatchEdit('gis')">
+                <template #prefix-icon><t-icon name="location" /></template>
+                修改经纬度
+              </t-dropdown-item>
+            </t-dropdown-menu>
+          </t-dropdown>
           <slot name="batch-actions" :selectedPhotos="selectedPhotos" :selectedPhotosList="getSelectedPhotosList()"></slot>
         </span>
         <span v-else class="count-text">
@@ -44,6 +64,7 @@
       ref="scrollContainer"
       class="photos-scroll-container"
       @scroll="handleScroll"
+      @contextmenu="openContextMenu"
     >
       <!-- 虚拟占位空间 -->
       <div :style="{ height: totalHeight + 'px', position: 'relative' }">
@@ -140,6 +161,19 @@
         <t-empty :description="emptyText" />
       </div>
     </div>
+
+    <div
+      v-if="contextMenuVisible"
+      class="grid-context-menu"
+      :style="{ left: `${contextMenuX}px`, top: `${contextMenuY}px` }"
+      @click.stop
+    >
+      <button type="button" @click="runContextAction('date')">修改时间</button>
+      <button type="button" @click="runContextAction('description')">修改描述</button>
+      <button type="button" @click="runContextAction('gis')">修改经纬度</button>
+    </div>
+
+    <BatchPhotoEdit ref="batchEditRef" />
     
     <!-- 照片查看器 -->
     <t-dialog
@@ -218,6 +252,7 @@ import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { Photo } from '@/api'
 import PhotoDetail from './PhotoDetail.vue'
+import BatchPhotoEdit from './BatchPhotoEdit.vue'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
@@ -318,6 +353,10 @@ const currentPhotoTags = ref<string[]>([])
 const selectedPhotos = ref<Set<number>>(new Set())
 const lastSelectedIndex = ref<number>(-1)
 const selectionMode = ref(false)
+const batchEditRef = ref<InstanceType<typeof BatchPhotoEdit> | null>(null)
+const contextMenuVisible = ref(false)
+const contextMenuX = ref(0)
+const contextMenuY = ref(0)
 
 // 当前浏览的照片（用于在网格中高亮显示）
 const lastViewedPhotoId = ref<number | null>(null)
@@ -487,6 +526,41 @@ const selectRange = (photo: Photo) => {
   for (let i = start; i <= end; i++) {
     selectedPhotos.value.add(allPhotos[i].id)
   }
+  lastSelectedIndex.value = currentIndex
+}
+
+const lastSelectedPhotoId = () => {
+  const allPhotos = getAllPhotosInOrder()
+  const photo = allPhotos[lastSelectedIndex.value]
+  if (photo && selectedPhotos.value.has(photo.id)) return photo.id
+  return null
+}
+
+const openBatchEdit = (field: 'date' | 'description' | 'gis') => {
+  batchEditRef.value?.open(field, getSelectedPhotosList(), lastSelectedPhotoId())
+}
+
+const openContextMenu = (event: MouseEvent) => {
+  if (props.trashed) return
+  event.preventDefault()
+  const menuWidth = 180
+  const menuHeight = 132
+  contextMenuX.value = Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8))
+  contextMenuY.value = Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8))
+  window.setTimeout(() => {
+    contextMenuVisible.value = true
+  }, 0)
+}
+
+const closeContextMenu = (event: Event) => {
+  const target = event.target
+  if (target instanceof Element && target.closest('.grid-context-menu')) return
+  contextMenuVisible.value = false
+}
+
+const runContextAction = (field: 'date' | 'description' | 'gis') => {
+  contextMenuVisible.value = false
+  openBatchEdit(field)
 }
 
 const viewPhoto = (photo: Photo) => {
@@ -748,10 +822,12 @@ onMounted(async () => {
   }
   
   window.addEventListener('resize', handleResize)
+  document.addEventListener('click', closeContextMenu)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
+  document.removeEventListener('click', closeContextMenu)
 })
 </script>
 
@@ -796,6 +872,34 @@ onBeforeUnmount(() => {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
+}
+
+.grid-context-menu {
+  position: fixed;
+  z-index: 2500;
+  min-width: 180px;
+  padding: 6px 0;
+  background: #fff;
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+  box-shadow: var(--td-shadow-2);
+}
+
+.grid-context-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--td-text-color-primary);
+  font-size: 14px;
+  line-height: 22px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.grid-context-menu button:hover {
+  background: var(--td-bg-color-container-hover);
 }
 
 .photos-grid {

@@ -2,7 +2,7 @@
 
 对比范围是两个前端：`mpm-vue3` 和 `web`。后端以 `mpm-go` 为准。`mpm-vue3` 删除后，仍可按下面的片段把这些交互补回 `web`。路径是删除前的源码位置。
 
-两边都已经有的能力不再展开：登录、个人中心改自己的姓名和密码、管理员创建列表编辑删除用户、按时间浏览、按相册浏览、地图、人脸列表（改名、收藏、隐藏、按名字过滤）、活动的新建编辑删除、标签筛选和编辑、只看收藏、只看视频、按 id / 拍摄时间 / 大小 / 宽高排序、单张照片改描述和拍摄时间、旋转、下载原图、播放视频、详情里画人脸框并改人名、批量收藏、批量加入已有活动、批量删除、Ctrl / Shift 点选、回收站按时间线浏览和清空、按文件上传图片和视频。
+两边都已经有的能力不再展开：登录、个人中心改自己的姓名和密码、管理员创建列表编辑删除用户、按时间浏览、按相册浏览、地图、人脸列表（改名、收藏、隐藏、按名字过滤）、活动的新建编辑删除、标签筛选和编辑、只看收藏、只看视频、按 id / 拍摄时间 / 大小 / 宽高排序、单张照片改描述和拍摄时间、旋转、下载原图、播放视频、详情里画人脸框并改人名、批量收藏、批量加入已有活动、批量删除、对选中照片批量改时间、描述、经纬度、Ctrl / Shift 点选、回收站按时间线浏览和清空、按文件上传图片和视频。
 
 `web/src/api/index.ts` 里已经封装、页面还没调用的接口：`moveFolderApi`、`mergeFaceApi`、`removePhotoFaceInfoApi`、`rescanFaceApi`，以及 `updateFaceApi` 的 `selected_face`。
 
@@ -12,7 +12,6 @@
 
 | 能力 | 老前端入口 | 新前端现状 |
 | --- | --- | --- |
-| 对选中的多张照片一起改时间、描述、经纬度 | 照片网格右键 | 时间和描述只能在详情里改一张；经纬度只展示 |
 | 用当前照片的时间和坐标新建活动，并带上 `fromPhoto` | 详情悬停卡片上的定位按钮 | 活动页是空表单，`fromPhoto` 固定为 `0`。把照片挂到已有活动两边都有 |
 | 拖拽目录，选择移动或合并 | 相册树 `draggable` + `@drop` | `moveFolderApi` 未使用，相册树不能拖 |
 | 回收站作为全局开关，日期 / 相册 / 人脸都能看已删除内容；整目录恢复 | 顶栏回收站按钮；目录右键「恢复目录」 | 回收站只有时间线，按张恢复。文件夹页只加载未删除目录 |
@@ -23,99 +22,13 @@
 
 ## 1. 批量修改选中照片的时间、描述、经纬度
 
-网格右键对 `selectedIndexes` 里的每张已加载照片调用 `updateImage`。没选中时提示「请选中照片后再试」。时间对话框的初始值取最后选中的那张的 `taken_date`。经纬度按 `纬度,经度` 拆成两项，不是两项就报错。
+已经补进 `web`。时间线、相册、人脸这三个网格共用 `PhotoGrid`。选中照片后，工具栏「修改选中」或网格右键可以改拍摄时间、描述、经纬度。回收站网格不提供这三项。
 
-来源：`mpm-vue3/src/pages/dashboard/photos/components/PhotoItemContextMenu.vue`、`mpm-vue3/src/store/modules/photo-module.ts`、`mpm-vue3/src/api/photos.ts`。
+没选中时提示「请选中照片后再试」。只写已经加载的照片，每张调一次 `POST /api/updateImage`，把返回字段写回网格缓存。时间对话框的初始值是最后选中那张的 `taken_date`。经纬度输入是 `纬度,经度`（例如 `22.57765,113.9504277778`）；拆开不是两项，或某一项为空、不是数字，提示「请按照 纬度,经度 模式来输入」。描述可以留空。
 
-```ts
-function changePhotoDate() {
-  if (selectModule.lastSelectedIndex == -1) {
-    MessagePlugin.warning('请选中照片后再试');
-    return;
-  }
-  let index = selectModule.lastSelectedIndex;
-  photoModule.getPhotoById(photoModule.idList[index].id, index).then(photo => {
-    dlgStore.datePicked = photo.taken_date;
-    dlgStore.datePickerDlg = true;
-    dlgStore.whenDateConfirmed((selectedDate: string) => {
-      photoModule.updateSelectedPhotos({"taken_date": selectedDate}, ` 拍摄时间到 ${selectedDate}`);
-    });
-  });
-}
+代码在 `web/src/photo/batch-edit.ts`、`web/src/components/BatchPhotoEdit.vue`、`web/src/components/PhotoGrid.vue`。
 
-function changePhotoGis() {
-  if (selectModule.lastSelectedIndex == -1) {
-    MessagePlugin.warning('请选中照片后再试');
-    return;
-  }
-  dlgStore.textInputTitle = '请输入纬度,经度，例如 22.57765,113.9504277778';
-  dlgStore.textInputDlg = true;
-  dlgStore.whenInputConfirmed((inputValue: string) => {
-    const values = inputValue.split(',');
-    if (values == null || values.length != 2) {
-      MessagePlugin.error('请按照 纬度,经度 模式来输入');
-    } else {
-      photoModule.updateSelectedPhotos(
-        {'latitude': values[0], 'longitude': values[1]}, ` GIS信息到 ${inputValue}`);
-    }
-  });
-}
-
-function changePhotoDesc() {
-  if (selectModule.lastSelectedIndex == -1) {
-    MessagePlugin.warning('请选中照片后再试');
-    return;
-  }
-  dlgStore.textAreaTitle = '请输入描述信息';
-  dlgStore.textAreaDlg = true;
-  dlgStore.whenTextAreaConfirmed((inputValue: string) => {
-    photoModule.updateSelectedPhotos({'description': inputValue}, ` 描述信息到 ${inputValue}`);
-  });
-}
-```
-
-右键菜单四项：修改选中照片的时间、描述、GIS、活动。活动那一项打开活动选择框，选中后写 `activity`。见下一节开头的 `watch(selectedActivityId)`。
-
-「应用已复制的 GIS 及时间信息」在这个菜单里是注释掉的，照片上不能用。目录上的同名操作见第 3 节，而且复制入口本身没接到按钮上。
-
-批量写回：
-
-```ts
-async updateSelectedPhotos(properties: {}, reason: string) {
-  const selectStore = selectModuleStore();
-  for (const number of selectStore.selectedIndexes) {
-    let item = this.picsMap.get(this.idList[number].id);
-    if (item != null) {
-      const result = await updatePhoto(item, properties);
-      Object.assign(item, result);
-      NotifyPlugin.info({title: `已修改照片 ${reason}`});
-    }
-  }
-}
-
-export function updatePhoto(photo: Photo, properties: {}) {
-  Object.assign(properties, {id: photo.id});
-  return request.post<Photo>({url: '/updateImage', data: properties});
-}
-```
-
-同一套选区还用来批量旋转，快捷键 `r` 会走到这里：
-
-```ts
-async rotateSelectedPhotos() {
-  const selectStore = selectModuleStore();
-  for (const number of selectStore.selectedIndexes) {
-    let item = this.picsMap.get(this.idList[number].id);
-    if (item != null) {
-      let rotate = (item.rotate + 90) % 360;
-      const result = await updatePhoto(item, {'rotate': rotate});
-      Object.assign(item, result);
-    }
-  }
-}
-```
-
-新前端详情里已经能对一张照片做旋转、改描述、改时间。缺的是对当前选区一次改时间、描述、经纬度，以及一次旋转多张。
+老前端右键里还有「修改活动」。新前端已有「批量添加到活动」，见下一节开头的 `watch(selectedActivityId)`。选区批量旋转和快捷键 `r` 仍未做，函数体见第 5 节。「应用已复制的 GIS 及时间信息」在老菜单里是注释掉的，照片上不能用；目录上的同名操作见第 3 节，而且复制入口本身没接到按钮上。
 
 ## 2. 从当前照片创建活动
 
@@ -490,6 +403,22 @@ onKeyStroke('ArrowUp', (e) => {
 onKeyStroke('ArrowDown', (e) => {
   if (notUsingInput()) selectStore.changeSelectedIndex(photoStore.gridItems, e.shiftKey);
 });
+```
+
+`r` 对选区里每张已加载照片顺时针转 90 度，再写 `updateImage` 的 `rotate`。新前端还没有这条，详情里只能转当前这一张。
+
+```ts
+async rotateSelectedPhotos() {
+  const selectStore = selectModuleStore();
+  for (const number of selectStore.selectedIndexes) {
+    let item = this.picsMap.get(this.idList[number].id);
+    if (item != null) {
+      let rotate = (item.rotate + 90) % 360;
+      const result = await updatePhoto(item, {'rotate': rotate});
+      Object.assign(item, result);
+    }
+  }
+}
 ```
 
 `c` 用的是 `copy-image-clipboard`，复制的是 `/cos/small/{name}`，不是原图。
