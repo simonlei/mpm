@@ -3,7 +3,7 @@
     <t-card title="文件夹管理" :bordered="false">
       <div class="filter-bar">
         <t-space>
-          <t-switch v-model="showStar" label="仅收藏" @change="loadFolders" />
+          <t-switch v-model="photoFilter.star" label="仅收藏" @change="loadFolders" />
           <t-tag v-if="photoFilter.trashed" theme="warning" variant="light">回收站</t-tag>
         </t-space>
       </div>
@@ -127,7 +127,6 @@ const folderAction = computed(() => folderTrashPrompt(photoFilter.trashed))
 
 const router = useRouter()
 const loading = ref(false)
-const showStar = ref(false)
 const folders = ref<FolderData[]>([])
 
 const columns = [
@@ -156,7 +155,7 @@ const loadFolders = async () => {
   try {
     const res = await getFoldersDataApi({
       trashed: photoFilter.trashed,
-      star: showStar.value,
+      star: photoFilter.star,
       parent_id: -1
     })
     

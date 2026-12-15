@@ -6,6 +6,7 @@
         ref="dateTreeRef"
         :star="false"
         :trashed="true"
+        :active-key="photoFilter.dateKey"
         @select="handleDateSelect"
       />
     </div>
@@ -18,19 +19,20 @@
         :total-count="totalCount"
         :trashed="true"
         empty-text="回收站为空"
+        @photos-removed="onPhotosRemoved"
       >
         <!-- 过滤器插槽 -->
         <template #filters>
           <!-- 时间筛选提示 -->
           <t-tag
-            v-if="date_key !== null"
+            v-if="photoFilter.dateKey !== null"
             theme="primary"
             variant="light"
             closable
             @close="handleDateSelect(null)"
           >
             <template #icon><t-icon name="time" /></template>
-            {{ getDateKeyLabel(date_key) }}
+            {{ getDateKeyLabel(date_key || '') }}
           </t-tag>
           
           <t-alert theme="warning" message="回收站中的照片可以恢复" />
@@ -98,6 +100,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
+import { usePhotoFilterStore } from '@/stores/photo-filter'
 import { MessagePlugin } from 'tdesign-vue-next'
 import {
   getPicsApi,
@@ -110,11 +113,24 @@ import {
 import PhotoGrid from '@/components/PhotoGrid.vue'
 import DateTree from '@/components/DateTree.vue'
 
+const photoFilter = usePhotoFilterStore()
 const photoGridRef = ref<InstanceType<typeof PhotoGrid> | null>(null)
 const dateTreeRef = ref<InstanceType<typeof DateTree> | null>(null)
 const totalCount = ref(0)
 const emptying = ref(false)
-const date_key = ref<string | null>(null)
+
+const dateKeyFromNode = (nodeId: number | null): string | null => {
+  if (nodeId === null) return null
+  if (nodeId >= 1000000) return String(nodeId)
+  if (nodeId >= 100) {
+    const year = Math.floor(nodeId / 100)
+    const month = nodeId % 100
+    return `${year}${String(month).padStart(2, '0')}`
+  }
+  return String(nodeId)
+}
+
+const date_key = ref<string | null>(dateKeyFromNode(photoFilter.dateKey))
 
 const progressVisible = ref(false)
 const progressData = reactive({
@@ -128,23 +144,13 @@ let progressTimer: number | null = null
 
 // 处理时间线选择
 const handleDateSelect = (nodeId: number | null) => {
-  if (nodeId === null) {
-    date_key.value = null
-  } else if (nodeId >= 1000000) {
-    // 活动节点: ID = 1000000 + activityId
-    date_key.value = String(nodeId)
-  } else if (nodeId >= 100) {
-    // 月份节点: ID = year * 100 + month
-    const year = Math.floor(nodeId / 100)
-    const month = nodeId % 100
-    date_key.value = `${year}${String(month).padStart(2, '0')}`
-  } else {
-    // 年份节点: ID = year
-    date_key.value = String(nodeId)
-  }
-  
-  // 刷新照片列表
+  photoFilter.dateKey = nodeId
+  date_key.value = dateKeyFromNode(nodeId)
   photoGridRef.value?.refresh()
+}
+
+const onPhotosRemoved = (count: number) => {
+  totalCount.value = Math.max(0, totalCount.value - count)
 }
 
 // 获取 dateKey 的显示标签

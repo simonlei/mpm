@@ -81,11 +81,13 @@ interface TreeNode {
 interface Props {
   star?: boolean
   trashed?: boolean
+  activeId?: number | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
   star: false,
-  trashed: false
+  trashed: false,
+  activeId: null
 })
 
 const emit = defineEmits<{
@@ -103,7 +105,11 @@ const folderMenu = ref({
 
 const loading = ref(false)
 const treeData = ref<TreeNode[]>([])
-const selectedId = ref<number | null>(null)
+const selectedId = ref<number | null>(props.activeId)
+
+watch(() => props.activeId, (id) => {
+  selectedId.value = id ?? null
+})
 const folderMap = ref<Map<number, FolderData>>(new Map())
 const expandedKeys = ref<number[]>([])
 const treeKey = ref(0)

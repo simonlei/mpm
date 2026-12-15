@@ -7,8 +7,8 @@
       </t-space>
       
       <div class="right-actions">
-        <span v-if="selectedPhotos.size > 0" class="selection-info">
-          已选择 {{ selectedPhotos.size }} 张
+        <span v-if="selectedIndexes.size > 0" class="selection-info">
+          已选择 {{ selectedIndexes.size }} 张
           <t-button size="small" variant="text" @click="clearSelection">
             清除选择
           </t-button>
@@ -37,6 +37,16 @@
         <span v-else class="count-text">
           共 {{ totalCount }} 张照片
         </span>
+        <input
+          v-model="jumpValue"
+          class="jump-input"
+          type="number"
+          min="0"
+          :max="Math.max(totalCount - 1, 0)"
+          placeholder="跳转至"
+          aria-label="跳转至"
+          @keydown.enter="onJump"
+        />
         <t-button
           :theme="selectionMode ? 'primary' : 'default'"
           :variant="selectionMode ? 'base' : 'outline'"
@@ -251,7 +261,18 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
-import { Photo } from '@/api'
+import { Photo, trashPhotosApi, updateImageApi } from '@/api'
+import {
+  canUseSelectionIndex,
+  copyThumbnail,
+  gridKeyAction,
+  indexesAfterRemoval,
+  isTextEntryTarget,
+  jumpTarget,
+  moveIndex,
+  nextRotate,
+  selectIndex,
+} from '@/photo/grid-keys'
 import PhotoDetail from './PhotoDetail.vue'
 import BatchPhotoEdit from './BatchPhotoEdit.vue'
 import dayjs from 'dayjs'
@@ -278,6 +299,7 @@ const emit = defineEmits<{
   'update:totalCount': [count: number]
   'refresh': []
   'activity-created': []
+  'photos-removed': [count: number]
 }>()
 
 const loading = ref(false)
@@ -351,9 +373,11 @@ const currentPhotoIndex = ref<number>(-1)
 const photoSwitching = ref(false)
 const currentPhotoTags = ref<string[]>([])
 
-// 多选功能
+// 多选功能。下标对应整份列表，id 只覆盖已经加载的照片。
 const selectedPhotos = ref<Set<number>>(new Set())
+const selectedIndexes = ref<Set<number>>(new Set())
 const lastSelectedIndex = ref<number>(-1)
+const jumpValue = ref('')
 const selectionMode = ref(false)
 const batchEditRef = ref<InstanceType<typeof BatchPhotoEdit> | null>(null)
 const contextMenuVisible = ref(false)
@@ -388,6 +412,7 @@ const loadPhotos = async (start: number, size: number) => {
   try {
     const photos = await props.loadPhotosApi(start, size)
     photoCache.value.set(cacheKey, photos)
+    syncSelectedIds()
   } catch (error) {
     console.error('Load photos error:', error)
   }
@@ -468,7 +493,8 @@ const getSelectedPhotosList = (): Photo[] => {
 
 // 清除选择
 const clearSelection = () => {
-  selectedPhotos.value.clear()
+  selectedPhotos.value = new Set()
+  selectedIndexes.value = new Set()
   lastSelectedIndex.value = -1
 }
 
@@ -484,51 +510,50 @@ const toggleSelectionMode = () => {
   }
 }
 
+const indexOfPhoto = (photo: Photo): number => {
+  for (const [start, photos] of photoCache.value) {
+    const offset = photos.findIndex(item => item.id === photo.id)
+    if (offset >= 0) return start + offset
+  }
+  return -1
+}
+
+const photoAt = (index: number): Photo | undefined => {
+  const cacheKey = Math.floor(index / pageSize) * pageSize
+  return photoCache.value.get(cacheKey)?.[index - cacheKey]
+}
+
+const syncSelectedIds = () => {
+  const ids = new Set<number>()
+  for (const index of selectedIndexes.value) {
+    const photo = photoAt(index)
+    if (photo) ids.add(photo.id)
+  }
+  selectedPhotos.value = ids
+}
+
+const applyIndexSelection = (next: { selected: number[]; lastSelectedIndex: number }) => {
+  selectedIndexes.value = new Set(next.selected)
+  lastSelectedIndex.value = next.lastSelectedIndex
+  syncSelectedIds()
+}
+
 // 处理照片点击
 const handlePhotoClick = (photo: Photo, event: MouseEvent) => {
-  if (selectionMode.value) {
-    if (event.ctrlKey || event.metaKey) {
-      toggleSelection(photo)
-    } else if (event.shiftKey && lastSelectedIndex.value >= 0) {
-      selectRange(photo)
-    } else {
-      toggleSelection(photo)
-    }
-  } else {
-    // 清除上次查看的高亮
-    lastViewedPhotoId.value = null
-    viewPhoto(photo)
-  }
-}
-
-// 切换单个照片的选中状态
-const toggleSelection = (photo: Photo) => {
-  if (selectedPhotos.value.has(photo.id)) {
-    selectedPhotos.value.delete(photo.id)
-  } else {
-    selectedPhotos.value.add(photo.id)
-    const allPhotos = getAllPhotosInOrder()
-    lastSelectedIndex.value = allPhotos.findIndex(p => p.id === photo.id)
-  }
-}
-
-// 连续选择（Shift）
-const selectRange = (photo: Photo) => {
-  const allPhotos = getAllPhotosInOrder()
-  const currentIndex = allPhotos.findIndex(p => p.id === photo.id)
-  
-  if (currentIndex === -1 || lastSelectedIndex.value === -1) {
-    toggleSelection(photo)
+  const index = indexOfPhoto(photo)
+  if (selectionMode.value && index >= 0) {
+    applyIndexSelection(selectIndex(
+      selectedIndexes.value,
+      lastSelectedIndex.value,
+      index,
+      event.ctrlKey || event.metaKey,
+      event.shiftKey,
+    ))
     return
   }
-  
-  const start = Math.min(lastSelectedIndex.value, currentIndex)
-  const end = Math.max(lastSelectedIndex.value, currentIndex)
-  
-  for (let i = start; i <= end; i++) {
-    selectedPhotos.value.add(allPhotos[i].id)
-  }
-  lastSelectedIndex.value = currentIndex
+  lastViewedPhotoId.value = null
+  if (index >= 0) lastSelectedIndex.value = index
+  viewPhoto(photo)
 }
 
 const lastSelectedPhotoId = () => {
@@ -568,10 +593,9 @@ const runContextAction = (field: 'date' | 'description' | 'gis') => {
 const viewPhoto = (photo: Photo) => {
   currentPhoto.value = photo
   currentPhotoTags.value = photo.tags ? photo.tags.split(',').filter(t => t.trim()) : []
-  
-  const allPhotos = getAllPhotosInOrder()
-  currentPhotoIndex.value = allPhotos.findIndex(p => p.id === photo.id)
-  
+  const index = indexOfPhoto(photo)
+  currentPhotoIndex.value = index
+  if (index >= 0) lastSelectedIndex.value = index
   viewerVisible.value = true
 }
 
@@ -601,12 +625,12 @@ const viewPrevPhoto = async () => {
     const newIndex = currentPhotoIndex.value - 1
     await ensurePhotoLoaded(newIndex)
     
-    const allPhotos = getAllPhotosInOrder()
-    const photo = allPhotos[newIndex]
+    const photo = photoAt(newIndex)
     if (photo) {
       currentPhoto.value = photo
       currentPhotoIndex.value = newIndex
       currentPhotoTags.value = photo.tags ? photo.tags.split(',').filter(t => t.trim()) : []
+      applyIndexSelection(selectIndex([], -1, newIndex, false, false))
     }
   } catch (error) {
     console.error('View prev photo error:', error)
@@ -624,12 +648,12 @@ const viewNextPhoto = async () => {
     const newIndex = currentPhotoIndex.value + 1
     await ensurePhotoLoaded(newIndex)
     
-    const allPhotos = getAllPhotosInOrder()
-    const photo = allPhotos[newIndex]
+    const photo = photoAt(newIndex)
     if (photo) {
       currentPhoto.value = photo
       currentPhotoIndex.value = newIndex
       currentPhotoTags.value = photo.tags ? photo.tags.split(',').filter(t => t.trim()) : []
+      applyIndexSelection(selectIndex([], -1, newIndex, false, false))
     }
   } catch (error) {
     console.error('View next photo error:', error)
@@ -652,29 +676,185 @@ const handleTagChange = (value: string[]) => {
   // 这个函数会通过 slot 传递给父组件
 }
 
-// 键盘事件处理
-const handleKeyDown = (event: KeyboardEvent) => {
-  if (!viewerVisible.value || photoSwitching.value) return
-  
-  if (event.key === 'ArrowLeft') {
-    event.preventDefault()
-    viewPrevPhoto()
-  } else if (event.key === 'ArrowRight') {
-    event.preventDefault()
-    viewNextPhoto()
-  } else if (event.key === 'Escape') {
-    viewerVisible.value = false
+const ensureIndexesLoaded = async (indexes: Iterable<number>) => {
+  const starts = new Set<number>()
+  for (const index of indexes) {
+    if (index >= 0) starts.add(Math.floor(index / pageSize) * pageSize)
   }
+  await Promise.all([...starts].map((start) => ensurePhotoLoaded(start)))
+}
+
+const showPhotoAt = async (index: number) => {
+  if (!canUseSelectionIndex(index, props.totalCount)) {
+    if (props.totalCount === 0) viewerVisible.value = false
+    return
+  }
+  const showLoading = viewerVisible.value
+  if (showLoading) photoSwitching.value = true
+  try {
+    await ensurePhotoLoaded(index)
+    const photo = photoAt(index)
+    if (!photo) return
+    currentPhoto.value = photo
+    currentPhotoIndex.value = index
+    currentPhotoTags.value = photo.tags ? photo.tags.split(',').filter(t => t.trim()) : []
+    viewerVisible.value = true
+  } finally {
+    photoSwitching.value = false
+  }
+}
+
+const moveSelection = async (delta: number, shiftKey: boolean) => {
+  const nextIndex = moveIndex(lastSelectedIndex.value, delta, props.totalCount)
+  if (nextIndex < 0) return
+  if (viewerVisible.value) await showPhotoAt(nextIndex)
+  applyIndexSelection(selectIndex(
+    selectedIndexes.value,
+    lastSelectedIndex.value,
+    nextIndex,
+    false,
+    shiftKey,
+  ))
+  await ensurePhotoLoaded(nextIndex)
+  syncSelectedIds()
+  scrollToPhoto(nextIndex)
+}
+
+const openSelected = async () => {
+  if (!canUseSelectionIndex(lastSelectedIndex.value, props.totalCount)) return
+  await showPhotoAt(lastSelectedIndex.value)
+  scrollToPhoto(lastSelectedIndex.value)
+}
+
+const copySelected = async () => {
+  const index = lastSelectedIndex.value
+  if (!canUseSelectionIndex(index, props.totalCount)) return
+  await ensurePhotoLoaded(index)
+  const photo = photoAt(index)
+  if (!photo) return
+  try {
+    await copyThumbnail(photo.name, async (url) => {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error('copy failed')
+      return response.blob()
+    }, async (blob) => {
+      const type = blob.type || 'image/png'
+      await navigator.clipboard.write([new ClipboardItem({ [type]: blob })])
+    })
+    MessagePlugin.success('复制图片成功')
+  } catch (error) {
+    console.error('Copy thumbnail error:', error)
+    MessagePlugin.error('复制图片失败')
+  }
+}
+
+const shortcutIndexes = () => {
+  if (selectedIndexes.value.size > 0) return [...selectedIndexes.value]
+  if (canUseSelectionIndex(lastSelectedIndex.value, props.totalCount)) return [lastSelectedIndex.value]
+  return []
+}
+
+const deleteSelected = async () => {
+  const indexes = shortcutIndexes()
+  if (!indexes.length) return
+  await ensureIndexesLoaded(indexes)
+  const loaded = indexes
+    .map((index) => ({ index, photo: photoAt(index) }))
+    .filter((item): item is { index: number; photo: Photo } => item.photo != null)
+  if (!loaded.length) return
+  try {
+    await trashPhotosApi(loaded.map((item) => item.photo.id))
+    const next = indexesAfterRemoval(
+      [...selectedIndexes.value],
+      loaded.map((item) => item.index),
+      lastSelectedIndex.value,
+      props.totalCount,
+    )
+    emit('photos-removed', loaded.length)
+    await nextTick()
+    photoCache.value.clear()
+    applyIndexSelection(next)
+    MessagePlugin.success(props.trashed
+      ? `已恢复 ${loaded.length} 张照片`
+      : `已将 ${loaded.length} 张照片移至回收站`)
+    if (viewerVisible.value) {
+      if (next.lastSelectedIndex < 0) viewerVisible.value = false
+      else await showPhotoAt(next.lastSelectedIndex)
+    }
+    await loadVisiblePhotos()
+    syncSelectedIds()
+    if (next.lastSelectedIndex >= 0) scrollToPhoto(next.lastSelectedIndex)
+  } catch (error) {
+    console.error('Delete selected photos error:', error)
+    MessagePlugin.error(props.trashed ? '恢复失败' : '删除失败')
+  }
+}
+
+const rotateSelected = async () => {
+  const indexes = shortcutIndexes()
+  if (!indexes.length) return
+  await ensureIndexesLoaded(indexes)
+  try {
+    for (const index of indexes) {
+      const photo = photoAt(index)
+      if (!photo) continue
+      const rotate = nextRotate(photo.rotate || 0)
+      const response = await updateImageApi({ id: photo.id, rotate })
+      if (response.code === 0 && response.data) Object.assign(photo, response.data)
+      else Object.assign(photo, { rotate })
+    }
+    if (viewerVisible.value && currentPhoto.value) {
+      const updated = photoAt(currentPhotoIndex.value)
+      if (updated) currentPhoto.value = { ...updated }
+    }
+  } catch (error) {
+    console.error('Rotate selected photos error:', error)
+    MessagePlugin.error('旋转失败')
+  }
+}
+
+const onJump = async (event: KeyboardEvent) => {
+  const raw = String(jumpValue.value).trim()
+  if (raw === '') return
+  const index = jumpTarget(Number(raw), props.totalCount)
+  if (index == null) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.target instanceof HTMLElement) event.target.blur()
+  applyIndexSelection(selectIndex([], -1, index, false, false))
+  await ensurePhotoLoaded(index)
+  syncSelectedIds()
+  if (viewerVisible.value) await showPhotoAt(index)
+  scrollToPhoto(index)
+}
+
+const handleGridKeyDown = (event: KeyboardEvent) => {
+  const action = gridKeyAction(event.key, {
+    shiftKey: event.shiftKey,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+    altKey: event.altKey,
+    columns: itemsPerRow.value,
+    textEntry: isTextEntryTarget(event.target instanceof Element ? event.target : null),
+    detailOpen: viewerVisible.value,
+  })
+  if (!action) return
+  event.preventDefault()
+  if (photoSwitching.value && (action.type === 'move' || action.type === 'open')) return
+  if (action.type === 'move') void moveSelection(action.delta, action.shiftKey)
+  else if (action.type === 'open') void openSelected()
+  else if (action.type === 'copy') void copySelected()
+  else if (action.type === 'delete') void deleteSelected()
+  else if (action.type === 'rotate') void rotateSelected()
+  else if (action.type === 'close') viewerVisible.value = false
 }
 
 // 查看器打开/关闭时的处理
 const handleViewerOpened = () => {
-  window.addEventListener('keydown', handleKeyDown)
   photoSwitching.value = false
 }
 
 const handleViewerClosed = () => {
-  window.removeEventListener('keydown', handleKeyDown)
   photoSwitching.value = false
   // 记录最后查看的照片ID并滚动到该位置
   if (currentPhoto.value) {
@@ -824,11 +1004,13 @@ onMounted(async () => {
   }
   
   window.addEventListener('resize', handleResize)
+  window.addEventListener('keydown', handleGridKeyDown)
   document.addEventListener('click', closeContextMenu)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
+  window.removeEventListener('keydown', handleGridKeyDown)
   document.removeEventListener('click', closeContextMenu)
 })
 </script>
@@ -854,6 +1036,16 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 16px;
+}
+
+.jump-input {
+  width: 96px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--td-component-border);
+  border-radius: 4px;
+  font-size: 12px;
+  background: #fff;
 }
 
 .count-text {

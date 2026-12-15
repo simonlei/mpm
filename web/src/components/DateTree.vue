@@ -38,11 +38,13 @@ import { getPicsDateApi, TreeNode } from '@/api'
 interface Props {
   star?: boolean
   trashed?: boolean
+  activeKey?: number | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
   star: false,
-  trashed: false
+  trashed: false,
+  activeKey: null
 })
 
 const emit = defineEmits<{
@@ -51,7 +53,11 @@ const emit = defineEmits<{
 
 const loading = ref(false)
 const treeData = ref<TreeNode[]>([])
-const selectedKey = ref<number | null>(null)
+const selectedKey = ref<number | null>(props.activeKey)
+
+watch(() => props.activeKey, (key) => {
+  selectedKey.value = key ?? null
+})
 
 // 加载时间线数据
 const loadDateTree = async () => {

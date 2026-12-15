@@ -110,14 +110,14 @@
         <template #filters>
           <t-tag v-if="photoFilter.trashed" theme="warning" variant="light">回收站</t-tag>
           <t-tag
-            v-if="selectedFace"
+            v-if="selectedFace || photoFilter.faceId"
             theme="primary"
             variant="light"
             closable
             @close="clearFaceSelection"
           >
             <template #icon><t-icon name="user" /></template>
-            {{ selectedFace.name || '未命名' }}
+            {{ selectedFace?.name || '已选人脸' }}
           </t-tag>
         </template>
       </PhotoGridView>
@@ -224,16 +224,18 @@ const mergeOptions = ref<{ label: string; value: number }[]>([])
 const settingDefaultFace = ref(false)
 
 const emptyText = computed(() => {
-  if (!selectedFace.value) {
+  if (!selectedFace.value && photoFilter.faceId == null) {
     return '暂无照片'
   }
   return '该人脸暂无照片'
 })
 
 // 加载照片的参数
+const activeFaceId = computed(() => selectedFace.value?.face_id ?? photoFilter.faceId)
+
 const loadPhotosParams = computed(() => {
-  if (selectedFace.value) {
-    return { face_id: selectedFace.value.face_id }
+  if (activeFaceId.value != null) {
+    return { face_id: activeFaceId.value }
   }
   return {}
 })
@@ -266,7 +268,7 @@ const loadVisibleCount = async () => {
       trashed: photoFilter.trashed,
       start: 0,
       size: 1,
-      face_id: selectedFace.value?.face_id,
+      face_id: activeFaceId.value ?? undefined,
     })
     if (res.code === 0) {
       totalCount.value = res.data.total_rows
@@ -278,6 +280,7 @@ const loadVisibleCount = async () => {
 
 const selectFace = async (face: Face) => {
   selectedFace.value = face
+  photoFilter.faceId = face.face_id
   await loadVisibleCount()
   await nextTick()
   photoGridViewRef.value?.refresh()
@@ -286,6 +289,7 @@ const selectFace = async (face: Face) => {
 // 清除人脸选择
 const clearFaceSelection = async () => {
   selectedFace.value = null
+  photoFilter.faceId = null
   await loadVisibleCount()
   await nextTick()
   photoGridViewRef.value?.refresh()
@@ -432,6 +436,10 @@ watch(() => photoFilter.trashed, () => {
 
 onMounted(async () => {
   await loadFaces()
+  if (photoFilter.faceId != null) {
+    const remembered = faceData.faces.find((face) => face.face_id === photoFilter.faceId)
+    if (remembered) selectedFace.value = remembered
+  }
   await loadVisibleCount()
   photoGridViewRef.value?.refresh()
 })

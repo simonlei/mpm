@@ -5,6 +5,7 @@
     :total-count="totalCount"
     :trashed="trashed"
     :empty-text="emptyText"
+    @photos-removed="onPhotosRemoved"
   >
     <!-- 过滤器插槽 -->
     <template #filters>
@@ -12,8 +13,8 @@
       
       <t-button
         v-if="showStarFilter"
-        :theme="filters.star ? 'primary' : 'default'"
-        :variant="filters.star ? 'base' : 'outline'"
+        :theme="photoFilter.star ? 'primary' : 'default'"
+        :variant="photoFilter.star ? 'base' : 'outline'"
         @click="toggleFilter('star')"
       >
         <template #icon><t-icon name="star" /></template>
@@ -22,8 +23,8 @@
       
       <t-button
         v-if="showVideoFilter"
-        :theme="filters.video ? 'primary' : 'default'"
-        :variant="filters.video ? 'base' : 'outline'"
+        :theme="photoFilter.video ? 'primary' : 'default'"
+        :variant="photoFilter.video ? 'base' : 'outline'"
         @click="toggleFilter('video')"
       >
         <template #icon><t-icon name="video" /></template>
@@ -32,7 +33,7 @@
       
       <t-select
         v-if="showOrderFilter"
-        v-model="filters.order"
+        v-model="photoFilter.order"
         placeholder="排序"
         style="width: 150px"
         :options="orderOptions"
@@ -41,7 +42,7 @@
       
       <t-select
         v-if="showTagFilter"
-        v-model="filters.tag"
+        v-model="photoFilter.tag"
         placeholder="选择标签"
         clearable
         filterable
@@ -199,7 +200,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import {
   getPicsApi,
@@ -212,6 +213,7 @@ import {
   GetPicsParams
 } from '@/api'
 import PhotoGrid from './PhotoGrid.vue'
+import { usePhotoFilterStore } from '@/stores/photo-filter'
 
 interface Props {
   // 数据源相关
@@ -226,9 +228,6 @@ interface Props {
   showOrderFilter?: boolean
   showTagFilter?: boolean
   showActivityAction?: boolean
-  
-  // 默认排序
-  defaultOrder?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -238,8 +237,7 @@ const props = withDefaults(defineProps<Props>(), {
   showVideoFilter: true,
   showOrderFilter: true,
   showTagFilter: true,
-  showActivityAction: true,
-  defaultOrder: '-taken_date'
+  showActivityAction: true
 })
 
 const emit = defineEmits<{
@@ -248,6 +246,7 @@ const emit = defineEmits<{
   'total-count-change': [count: number]
 }>()
 
+const photoFilter = usePhotoFilterStore()
 const photoGridRef = ref<InstanceType<typeof PhotoGrid> | null>(null)
 const allTags = ref<string[]>([])
 const currentPhotoTags = ref<string[]>([])
@@ -255,13 +254,6 @@ const activities = ref<Activity[]>([])
 const activityDialogVisible = ref(false)
 const selectedActivityId = ref<number | null>(null)
 const pendingPhotos = ref<Photo[]>([])
-
-const filters = reactive({
-  star: false,
-  video: false,
-  order: props.defaultOrder,
-  tag: ''
-})
 
 // 排序选项
 const orderOptions = [
@@ -287,14 +279,18 @@ const tagOptions = computed(() => {
 
 // 切换过滤器
 const toggleFilter = (key: 'star' | 'video') => {
-  filters[key] = !filters[key]
+  photoFilter[key] = !photoFilter[key]
   
   // 通知父组件星标过滤变化
   if (key === 'star') {
-    emit('star-filter-change', filters.star)
+    emit('star-filter-change', photoFilter.star)
   }
   
   refresh()
+}
+
+const onPhotosRemoved = (count: number) => {
+  emit('total-count-change', -count)
 }
 
 // 加载照片的 API 函数
@@ -304,10 +300,10 @@ const loadPhotosApi = async (start: number, size: number): Promise<Photo[]> => {
       trashed: props.trashed,
       start,
       size,
-      order: filters.order,
-      star: filters.star || undefined,
-      video: filters.video || undefined,
-      tag: filters.tag || undefined,
+      order: photoFilter.order,
+      star: photoFilter.star || undefined,
+      video: photoFilter.video || undefined,
+      tag: photoFilter.tag || undefined,
       ...props.loadPhotosParams
     }
     

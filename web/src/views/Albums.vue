@@ -4,8 +4,9 @@
     <div class="sidebar">
       <FolderTree
         ref="folderTreeRef"
-        :star="filters.star"
+        :star="photoFilter.star"
         :trashed="photoFilter.trashed"
+        :active-id="photoFilter.folderId"
         @select="handleFolderSelect"
         @moved="clearFolderSelection"
       />
@@ -19,24 +20,25 @@
         :total-count="totalCount"
         :trashed="photoFilter.trashed"
         :empty-text="emptyText"
+        @photos-removed="onPhotosRemoved"
       >
         <!-- 过滤器插槽 -->
         <template #filters>
           <t-tag v-if="photoFilter.trashed" theme="warning" variant="light">回收站</t-tag>
           <t-tag
-            v-if="selectedFolderPath"
+            v-if="photoFilter.folderPath"
             theme="primary"
             variant="light"
             closable
             @close="clearFolderSelection"
           >
             <template #icon><t-icon name="folder" /></template>
-            {{ selectedFolderPath }}
+            {{ photoFilter.folderPath }}
           </t-tag>
           
           <t-button
-            :theme="filters.star ? 'primary' : 'default'"
-            :variant="filters.star ? 'base' : 'outline'"
+            :theme="photoFilter.star ? 'primary' : 'default'"
+            :variant="photoFilter.star ? 'base' : 'outline'"
             @click="toggleFilter('star')"
           >
             <template #icon><t-icon name="star" /></template>
@@ -44,8 +46,8 @@
           </t-button>
           
           <t-button
-            :theme="filters.video ? 'primary' : 'default'"
-            :variant="filters.video ? 'base' : 'outline'"
+            :theme="photoFilter.video ? 'primary' : 'default'"
+            :variant="photoFilter.video ? 'base' : 'outline'"
             @click="toggleFilter('video')"
           >
             <template #icon><t-icon name="video" /></template>
@@ -53,7 +55,7 @@
           </t-button>
           
           <t-select
-            v-model="filters.order"
+            v-model="photoFilter.order"
             placeholder="排序"
             style="width: 150px"
             :options="orderOptions"
@@ -61,7 +63,7 @@
           />
           
           <t-select
-            v-model="searchTag"
+            v-model="photoFilter.tag"
             placeholder="选择标签"
             clearable
             filterable
@@ -152,7 +154,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { 
   getPicsApi, 
@@ -172,21 +174,11 @@ const photoGridRef = ref<InstanceType<typeof PhotoGrid> | null>(null)
 const folderTreeRef = ref<InstanceType<typeof FolderTree> | null>(null)
 
 const totalCount = ref(0)
-const searchTag = ref('')
 const allTags = ref<string[]>([])
 const currentPhotoTags = ref<string[]>([])
 
-const selectedFolderId = ref<number | null>(null)
-const selectedFolderPath = ref<string | null>(null)
-
-const filters = reactive({
-  star: false,
-  video: false,
-  order: '-taken_date' as string
-})
-
 const emptyText = computed(() => {
-  if (selectedFolderPath.value) {
+  if (photoFilter.folderPath) {
     return '该相册暂无照片'
   }
   return '请在左侧选择相册'
@@ -216,7 +208,7 @@ const tagOptions = computed(() => {
 
 // 切换过滤器
 const toggleFilter = (key: 'star' | 'video') => {
-  filters[key] = !filters[key]
+  photoFilter[key] = !photoFilter[key]
   
   // 如果切换了星标过滤，刷新文件夹树
   if (key === 'star') {
@@ -228,31 +220,35 @@ const toggleFilter = (key: 'star' | 'video') => {
 
 // 处理文件夹选择
 const handleFolderSelect = (folderId: number | null, folderPath: string | null) => {
-  selectedFolderId.value = folderId
-  selectedFolderPath.value = folderPath
+  photoFilter.folderId = folderId
+  photoFilter.folderPath = folderPath
   resetAndLoad()
 }
 
 // 清除文件夹选择
 const clearFolderSelection = () => {
-  selectedFolderId.value = null
-  selectedFolderPath.value = null
+  photoFilter.folderId = null
+  photoFilter.folderPath = null
   folderTreeRef.value?.clearSelection()
   resetAndLoad()
+}
+
+const onPhotosRemoved = (count: number) => {
+  totalCount.value = Math.max(0, totalCount.value - count)
 }
 
 // 加载照片的 API 函数
 const loadPhotosApi = async (start: number, size: number): Promise<Photo[]> => {
   try {
     const res = await getPicsApi({
-      star: filters.star || undefined,
-      video: filters.video || undefined,
+      star: photoFilter.star || undefined,
+      video: photoFilter.video || undefined,
       trashed: photoFilter.trashed,
       start,
       size,
-      order: filters.order,
-      tag: searchTag.value || undefined,
-      path: selectedFolderPath.value || undefined
+      order: photoFilter.order,
+      tag: photoFilter.tag || undefined,
+      path: photoFilter.folderPath || undefined
     })
     
     if (res.code === 0) {

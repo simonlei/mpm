@@ -4,8 +4,9 @@
     <div class="sidebar">
       <DateTree
         ref="dateTreeRef"
-        :star="filters.star"
+        :star="photoFilter.star"
         :trashed="photoFilter.trashed"
+        :active-key="photoFilter.dateKey"
         @select="handleDateSelect"
       />
     </div>
@@ -19,25 +20,26 @@
         :trashed="photoFilter.trashed"
         :empty-text="emptyText"
         @activity-created="handleActivityCreated"
+        @photos-removed="onPhotosRemoved"
       >
         <!-- 过滤器插槽 -->
         <template #filters>
           <t-tag v-if="photoFilter.trashed" theme="warning" variant="light">回收站</t-tag>
           <!-- 时间筛选提示 -->
           <t-tag
-            v-if="filters.date_key !== null"
+            v-if="photoFilter.dateKey !== null"
             theme="primary"
             variant="light"
             closable
             @close="handleDateSelect(null)"
           >
             <template #icon><t-icon name="time" /></template>
-            {{ getDateKeyLabel(filters.date_key) }}
+            {{ getDateKeyLabel(photoFilter.dateKey) }}
           </t-tag>
           
           <t-button
-            :theme="filters.star ? 'primary' : 'default'"
-            :variant="filters.star ? 'base' : 'outline'"
+            :theme="photoFilter.star ? 'primary' : 'default'"
+            :variant="photoFilter.star ? 'base' : 'outline'"
             @click="toggleFilter('star')"
           >
             <template #icon><t-icon name="star" /></template>
@@ -45,8 +47,8 @@
           </t-button>
           
           <t-button
-            :theme="filters.video ? 'primary' : 'default'"
-            :variant="filters.video ? 'base' : 'outline'"
+            :theme="photoFilter.video ? 'primary' : 'default'"
+            :variant="photoFilter.video ? 'base' : 'outline'"
             @click="toggleFilter('video')"
           >
             <template #icon><t-icon name="video" /></template>
@@ -54,7 +56,7 @@
           </t-button>
           
           <t-select
-            v-model="filters.order"
+            v-model="photoFilter.order"
             placeholder="排序"
             style="width: 150px"
             :options="orderOptions"
@@ -62,7 +64,7 @@
           />
           
           <t-select
-            v-model="searchTag"
+            v-model="photoFilter.tag"
             placeholder="选择标签"
             clearable
             filterable
@@ -210,7 +212,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { 
   getPicsApi, 
@@ -232,7 +234,6 @@ const photoGridRef = ref<InstanceType<typeof PhotoGrid> | null>(null)
 const dateTreeRef = ref<InstanceType<typeof DateTree> | null>(null)
 
 const totalCount = ref(0)
-const searchTag = ref('')
 const allTags = ref<string[]>([])
 const currentPhotoTags = ref<string[]>([])
 const activities = ref<Activity[]>([])
@@ -240,15 +241,8 @@ const activityDialogVisible = ref(false)
 const selectedActivityId = ref<number | null>(null)
 const pendingPhotos = ref<Photo[]>([])
 
-const filters = reactive({
-  star: false,
-  video: false,
-  order: '-taken_date' as string,
-  date_key: null as number | null
-})
-
 const emptyText = computed(() => {
-  if (filters.date_key !== null) {
+  if (photoFilter.dateKey !== null) {
     return '该时间段暂无照片'
   }
   return '请在左侧选择时间段'
@@ -298,11 +292,11 @@ const getDateKeyLabel = (dateKey: number | null): string => {
 
 // 切换过滤器
 const toggleFilter = (key: 'star' | 'video') => {
-  filters[key] = !filters[key]
+  photoFilter[key] = !photoFilter[key]
   
   // 如果切换了星标过滤，刷新日期树
   if (key === 'star') {
-    dateTreeRef.value?.refreshTree()
+    dateTreeRef.value?.refresh()
   }
   
   resetAndLoad()
@@ -310,22 +304,26 @@ const toggleFilter = (key: 'star' | 'video') => {
 
 // 处理日期选择
 const handleDateSelect = (date_key: number | null) => {
-  filters.date_key = date_key
+  photoFilter.dateKey = date_key
   resetAndLoad()
+}
+
+const onPhotosRemoved = (count: number) => {
+  totalCount.value = Math.max(0, totalCount.value - count)
 }
 
 // 加载照片的 API 函数
 const loadPhotosApi = async (start: number, size: number): Promise<Photo[]> => {
   try {
     const res = await getPicsApi({
-      star: filters.star || undefined,
-      video: filters.video || undefined,
+      star: photoFilter.star || undefined,
+      video: photoFilter.video || undefined,
       trashed: photoFilter.trashed,
       start,
       size,
-      order: filters.order,
-      tag: searchTag.value || undefined,
-      date_key: filters.date_key?.toString() || undefined
+      order: photoFilter.order,
+      tag: photoFilter.tag || undefined,
+      date_key: photoFilter.dateKey?.toString() || undefined
     })
     
     if (res.code === 0) {
