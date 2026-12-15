@@ -1,5 +1,5 @@
 <template>
-  <t-card title="相册" :bordered="false" class="folder-tree-card">
+  <t-card :title="trashed ? '相册 · 回收站' : '相册'" :bordered="false" class="folder-tree-card">
     <template #actions>
       <t-button
         size="small"
@@ -24,12 +24,18 @@
         v-model:expanded="expandedKeys"
         :lazy="true"
         :load="loadChildren"
+        draggable
+        :allow-drop="handleAllowDrop"
         hover
         @active="handleNodeClick"
         @expand="handleExpand"
+        @drop="handleDrop"
       >
         <template #label="{ node }">
-          <span class="tree-node-label">
+          <span
+            class="tree-node-label"
+            @contextmenu.prevent="openFolderMenu($event, node)"
+          >
             <t-icon name="folder" size="16px" />
             <span class="tree-node-title">{{ node.label }}</span>
           </span>
@@ -38,16 +44,35 @@
       
       <t-empty v-else description="暂无相册" />
     </div>
+
+    <div
+      v-if="folderMenu.visible"
+      class="folder-context-menu"
+      :style="{ left: `${folderMenu.x}px`, top: `${folderMenu.y}px` }"
+      @click.stop
+    >
+      <button type="button" @click="confirmSwitchFolder">{{ trashPrompt.button }}</button>
+    </div>
   </t-card>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { getFoldersDataApi, FolderData } from '@/api'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
+import type { TreeProps } from 'tdesign-vue-next'
+import { getFoldersDataApi, moveFolderApi, switchTrashFolderApi, FolderData } from '@/api'
+import {
+  allowFolderDrop,
+  applyFolderDrop,
+  applyFolderTrash,
+  folderTrashPrompt,
+  type FolderDropTrigger,
+} from '@/folder/trash'
 
 interface TreeNode {
   value: number
   label: string
+  path: string
   children?: TreeNode[] | boolean
   loading?: boolean
   leaf?: boolean
@@ -55,15 +80,26 @@ interface TreeNode {
 
 interface Props {
   star?: boolean
+  trashed?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  star: false
+  star: false,
+  trashed: false
 })
 
 const emit = defineEmits<{
   'select': [folderId: number | null, folderPath: string | null]
+  'moved': []
 }>()
+
+const trashPrompt = computed(() => folderTrashPrompt(props.trashed))
+const folderMenu = ref({
+  visible: false,
+  x: 0,
+  y: 0,
+  path: ''
+})
 
 const loading = ref(false)
 const treeData = ref<TreeNode[]>([])
@@ -83,7 +119,7 @@ const loadRootNodes = async () => {
   loading.value = true
   try {
     const res = await getFoldersDataApi({
-      trashed: false,
+      trashed: props.trashed,
       star: props.star,
       parent_id: -1
     })
@@ -101,6 +137,7 @@ const loadRootNodes = async () => {
       treeData.value = res.data.map(folder => ({
         value: folder.id,
         label: folder.title,
+        path: folder.path,
         children: folder.has_children ? true : []
       }))
     }
@@ -118,7 +155,7 @@ const loadChildren = async (node: any): Promise<TreeNode[]> => {
   try {
     // 调用 API 获取子节点
     const res = await getFoldersDataApi({
-      trashed: false,
+      trashed: props.trashed,
       star: props.star,
       parent_id: nodeId
     })
@@ -133,6 +170,7 @@ const loadChildren = async (node: any): Promise<TreeNode[]> => {
         return res.data.map(folder => ({
           value: folder.id,
           label: folder.title,
+          path: folder.path,
           children: folder.has_children ? true : []
         }))
       } else {
@@ -166,12 +204,124 @@ const handleExpand = (value: number[], context: any) => {
   console.log('Expand event:', value, context)
 }
 
+const nodePath = (data: object | undefined) => {
+  if (!data || !('path' in data)) return ''
+  const path = data.path
+  return typeof path === 'string' ? path : ''
+}
+
+const handleAllowDrop: TreeProps['allowDrop'] = (ctx) => {
+  return allowFolderDrop({
+    fromId: Number(ctx.dragNode.value),
+    toId: Number(ctx.dropNode.value),
+    fromPath: nodePath(ctx.dragNode.data),
+    toPath: nodePath(ctx.dropNode.data),
+    dropPosition: ctx.dropPosition,
+  })
+}
+
+const finishDrop = async (trigger: FolderDropTrigger, fromPath: string, toId: number | string) => {
+  let result: 'moved' | 'merged' | 'dismissed' = 'dismissed'
+  try {
+    result = await applyFolderDrop(trigger, fromPath, toId, moveFolderApi)
+    if (result === 'moved') MessagePlugin.success('已移动文件夹')
+    if (result === 'merged') MessagePlugin.success('已合并文件夹')
+  } catch (error) {
+    console.error('Move folder error:', error)
+    result = 'dismissed'
+  } finally {
+    refreshTree()
+    if (result !== 'dismissed') emit('moved')
+  }
+}
+
+const handleDrop: TreeProps['onDrop'] = (ctx) => {
+  const fromPath = nodePath(ctx.dragNode.data)
+  const toId = ctx.dropNode.value
+  if (!fromPath || toId === undefined) {
+    refreshTree()
+    return
+  }
+  let settled = false
+  const dialog = DialogPlugin.confirm({
+    header: '移动文件夹还是合并文件夹？',
+    body: '请选择是移动文件夹还是合并文件夹',
+    confirmBtn: '移动',
+    cancelBtn: '合并',
+    onConfirm: () => {
+      settled = true
+      dialog.destroy()
+      finishDrop('confirm', fromPath, toId)
+    },
+    onCancel: () => {
+      settled = true
+      dialog.destroy()
+      finishDrop('cancel', fromPath, toId)
+    },
+    onClose: () => {
+      if (settled) return
+      settled = true
+      dialog.destroy()
+      refreshTree()
+    },
+  })
+}
+
+const closeFolderMenu = () => {
+  folderMenu.value.visible = false
+}
+
+const openFolderMenu = (event: MouseEvent, node: { data?: object }) => {
+  const path = nodePath(node.data)
+  if (!path) return
+  const menuWidth = 160
+  const menuHeight = 44
+  folderMenu.value = {
+    visible: true,
+    x: Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8)),
+    y: Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8)),
+    path,
+  }
+}
+
+const runFolderTrash = async (path: string) => {
+  try {
+    const outcome = await applyFolderTrash(props.trashed, path, switchTrashFolderApi)
+    if (outcome.message) MessagePlugin.success(outcome.message)
+    if (outcome.clearPath) {
+      selectedId.value = null
+      emit('select', null, null)
+      refreshTree()
+    }
+  } catch (error) {
+    console.error('Switch folder trash error:', error)
+  }
+}
+
+const confirmSwitchFolder = () => {
+  const path = folderMenu.value.path
+  closeFolderMenu()
+  if (!path) return
+  const prompt = folderTrashPrompt(props.trashed)
+  const dialog = DialogPlugin.confirm({
+    header: prompt.header,
+    body: prompt.body,
+    confirmBtn: '确认',
+    cancelBtn: '取消',
+    onConfirm: () => {
+      dialog.destroy()
+      runFolderTrash(path)
+    },
+  })
+}
+
 // 刷新树（清空缓存，重新加载）
 const refreshTree = () => {
+  const currentId = selectedId.value
   folderMap.value.clear()
-  selectedId.value = null
   expandedKeys.value = []
-  treeKey.value++ // 强制重新渲染树组件
+  treeKey.value++
+  selectedId.value = currentId
   loadRootNodes()
 }
 
@@ -191,8 +341,22 @@ defineExpose({
   refreshTree
 })
 
+watch(() => props.trashed, () => {
+  closeFolderMenu()
+  refreshTree()
+})
+
+const onDocumentClick = () => {
+  closeFolderMenu()
+}
+
 onMounted(() => {
   loadRootNodes()
+  document.addEventListener('click', onDocumentClick)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocumentClick)
 })
 </script>
 
@@ -363,6 +527,34 @@ onMounted(() => {
 
 .tree-container :deep(.t-tree__item--hidden) {
   display: none !important;
+}
+
+.folder-context-menu {
+  position: fixed;
+  z-index: 2500;
+  min-width: 140px;
+  padding: 6px 0;
+  background: #fff;
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+  box-shadow: var(--td-shadow-2);
+}
+
+.folder-context-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--td-text-color-primary);
+  font-size: 14px;
+  line-height: 22px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.folder-context-menu button:hover {
+  background: var(--td-bg-color-container-hover);
 }
 
 </style>

@@ -4,7 +4,7 @@
 
 两边都已经有的能力不再展开：登录、个人中心改自己的姓名和密码、管理员创建列表编辑删除用户、按时间浏览、按相册浏览、地图、人脸列表（改名、收藏、隐藏、按名字过滤）、活动的新建编辑删除、标签筛选和编辑、只看收藏、只看视频、按 id / 拍摄时间 / 大小 / 宽高排序、单张照片改描述和拍摄时间、旋转、下载原图、播放视频、详情里画人脸框并改人名、批量收藏、批量加入已有活动、批量删除、对选中照片批量改时间、描述、经纬度、Ctrl / Shift 点选、回收站按时间线浏览和清空、按文件上传图片和视频。
 
-`web/src/api/index.ts` 里已经封装、页面还没调用的接口：`moveFolderApi`、`mergeFaceApi`、`removePhotoFaceInfoApi`、`rescanFaceApi`，以及 `updateFaceApi` 的 `selected_face`。
+`web/src/api/index.ts` 里已经封装、页面还没调用的接口：`mergeFaceApi`、`removePhotoFaceInfoApi`、`rescanFaceApi`，以及 `updateFaceApi` 的 `selected_face`。
 
 老前端请求体多用驼峰（`fromPath`、`faceId`、`toDate`）。Go 收的是蛇形（`from_path`、`face_id`、`to_date`）。下面片段保持 Vue 原文，接到新前端时改用 `web` 里已有的 API 字段名。
 
@@ -12,165 +12,12 @@
 
 | 能力 | 老前端入口 | 新前端现状 |
 | --- | --- | --- |
-| 拖拽目录，选择移动或合并 | 相册树 `draggable` + `@drop` | `moveFolderApi` 未使用，相册树不能拖 |
-| 回收站作为全局开关，日期 / 相册 / 人脸都能看已删除内容；整目录恢复 | 顶栏回收站按钮；目录右键「恢复目录」 | 回收站只有时间线，按张恢复。文件夹页只加载未删除目录 |
 | 合并人脸、把当前照片设为代表脸、对当前照片重扫、删掉某个人脸框 | 人脸侧栏、详情按钮、人脸框关闭 | 四个接口已封装，页面未调用 |
 | 网格方向键、Shift 扩选、Enter 打开、`c` 复制缩略图、`d` 删除、`r` 旋转、跳到第 N 张 | `KeyBoardListener.vue`、顶栏数字框 | 只有大图查看器里的左右键和 Esc |
-| 筛选条件刷新后还在 | `photoFilter` store，`persist: true` | 筛选写在页面本地状态里 |
+| 筛选条件刷新后还在 | `photoFilter` store，`persist: true` | 收藏、视频、排序、目录写在页面本地状态里；回收站开关在 store 里，刷新后都不保留 |
 | 选整个目录上传，最多 10 个并发 | 顶栏上传按钮，`webkitdirectory` | 逐个文件或拖文件，最多 100 个，传完一个再传下一个 |
 
-## 1. 目录拖拽、整目录恢复、回收站全局开关
-
-### 拖拽移动或合并
-
-相册树打开 `draggable`。松手后对话框的确认是移动（`merge: false`），取消是合并（`merge: true`），关闭则只刷新树、不请求。
-
-来源：`mpm-vue3/src/pages/dashboard/photos/components/FolderTree.vue`、`mpm-vue3/src/api/photos.ts`。
-
-```vue
-<t-tree ref="tree" :data="TREE_DATA" :expand-level="1" :keys="KEYSX"
-        :load="load" :onActive="treeActive" activable draggable
-        expand-on-click-node
-        hover @drop="dropFolder">
-```
-
-```ts
-function dropFolder(ctx: {}) {
-  const fromNode = ctx['dragNode'];
-  const toNode = ctx['dropNode'];
-  const confirmDialog = DialogPlugin.confirm({
-    header: '移动文件夹还是合并文件夹？',
-    body: '请选择是移动文件夹还是合并文件夹',
-    confirmBtn: '移动',
-    cancelBtn: '合并',
-    onConfirm: async ({e}) => {
-      await moveFolder(fromNode.data.path, toNode.data.id, false);
-      TREE_DATA.value = await getFolderTreeWithRoot();
-      confirmDialog.hide();
-    },
-    onCancel: async ({e}) => {
-      await moveFolder(fromNode.data.path, toNode.data.id, true);
-      TREE_DATA.value = await getFolderTreeWithRoot();
-      confirmDialog.hide();
-    },
-    onClose: async ({e, trigger}) => {
-      TREE_DATA.value = await getFolderTreeWithRoot();
-      confirmDialog.hide();
-    },
-  });
-}
-
-export function moveFolder(fromPath: string, toId: number, merge: boolean) {
-  return request.post({
-    url: '/moveFolder',
-    data: {fromPath: fromPath, toId: toId, merge: merge},
-  })
-}
-```
-
-Go 的字段是 `from_path`、`to_id`（字符串）、`merge`。`web` 的 `moveFolderApi` 已经按这个形状封装。
-
-### 整目录丢进回收站或恢复
-
-目录右键最后一项的文案随 `filterStore.trashed` 变化。`switchTrashFolder` 的 `to` 是目标状态：当前在回收站里则恢复（`to: false`）。
-
-来源：`mpm-vue3/src/pages/dashboard/photos/components/FolderTreeContextMenu.vue`。
-
-```ts
-async function deleteSelectedFolder(value: string) {
-  const confirmDia = DialogPlugin({
-    header: filterStore.trashed ? '确认恢复目录？' : '确认删除目录？',
-    body: filterStore.trashed ? '将目录下所有照片恢复？' : '将目录下所有照片移入回收站？',
-    confirmBtn: '确认',
-    cancelBtn: '取消',
-    onConfirm: async ({e}) => {
-      const result = await switchTrashFolder(!filterStore.trashed, value);
-      if (result > 0) {
-        filterStore.change({path: ''});
-        MessagePlugin.success(`已处理照片${result}`);
-      }
-      confirmDia.hide();
-    },
-    onClose: ({e, trigger}) => {
-      confirmDia.hide();
-    },
-  });
-  confirmDia.show();
-}
-
-export function switchTrashFolder(to: boolean, path: string) {
-  return request.post<number>({url: '/switchTrashFolder', data: {to: to, path: path}});
-}
-```
-
-同一菜单里还有「修改目录下所有照片时间」和「修改目录下所有照片 GIS」。这两项新前端文件夹页已经有。第三项「应用已复制的 GIS 和时间信息到目录下所有照片」依赖剪贴板 store：
-
-```ts
-export const gisDateClipboardStore = defineStore('gisDateClipboard', {
-  state: () => {
-    return {
-      latitude: String,
-      longitude: String,
-      taken_date: Date,
-    }
-  },
-  persist: true,
-});
-
-function changeGisAndDateInFolder() {
-  const confirmDialog = DialogPlugin.confirm({
-    header: '确定应用 GIS 及时间信息？',
-    body: `GIS: ${gisDateClipboard.latitude}, ${gisDateClipboard.longitude}\n 时间：${gisDateClipboard.taken_date}`,
-    confirmBtn: '确定',
-    onConfirm: async ({e}) => {
-      let count = await updateFolderDate(props.node.data.path, gisDateClipboard.taken_date.toString());
-      count = await updateFolderGis(props.node.data.path,
-        gisDateClipboard.latitude.toString(), gisDateClipboard.longitude.toString());
-      confirmDialog.hide();
-    },
-  });
-}
-```
-
-`PhotoDescribeTable.vue` 里的 `copyGisLocation()` 会写入这个 store，并把 `纬度,经度` 放进系统剪贴板，但模板里没有按钮调用它。照片右键的「应用已复制的 GIS」也注释掉了。所以删除前，用户实际上填不进这块剪贴板。
-
-### 回收站是筛选，不是单独一页
-
-顶栏按钮翻转 `photoFilter.trashed`。日期树、相册树、照片列表都读这个字段，所以三个视图都能看已删除内容。
-
-来源：`mpm-vue3/src/layouts/components/SwitchTrashButton.vue`、`mpm-vue3/src/store/modules/photo-filter.ts`。
-
-```ts
-function switchTrash() {
-  filterStore.change({trashed: !filterStore.trashed});
-}
-
-export const photoFilterStore = defineStore('photoFilter', {
-  state: () => {
-    return {
-      trashed: false,
-      star: null,
-      video: null,
-      order: "-taken_date",
-      dateKey: null,
-      path: null,
-      tag: null,
-      faceId: null,
-    }
-  },
-  actions: {
-    change(values: {}) {
-      Object.assign(this, values);
-      return values;
-    },
-  },
-  persist: true,
-});
-```
-
-`getPics`、`getPicsDate`、`getFoldersData` 都带上 `trashed` 和 `star`。新前端回收站页自己传 `trashed: true`，并且只有时间线，没有按相册或人脸看回收站，也没有整目录恢复。
-
-## 2. 人脸：合并、代表脸、重扫、删掉一个框
+## 1. 人脸：合并、代表脸、重扫、删掉一个框
 
 改名、收藏、隐藏、按名字过滤、显示隐藏人脸，新前端 `Faces.vue` 已经有。下面四项没有。
 
@@ -292,7 +139,7 @@ export function changeFaceName(face: FaceInfo) {
 }
 ```
 
-## 3. 网格快捷键、跳到第 N 张、筛选记忆
+## 2. 网格快捷键、跳到第 N 张、筛选记忆
 
 输入框和文本域聚焦时不响应。方向键按 `gridItems`（一行的张数）上下移动。Shift 会走范围选择。详情已经打开时，移动选中项会跟着换大图。
 
@@ -427,9 +274,9 @@ const jumpTo = (value: number, context) => {
 };
 ```
 
-筛选记忆就是第 1 节那个 `photoFilter` store 的 `persist: true`。刷新后收藏、只看视频、排序、当前日期、目录、标签、人脸、是否在回收站都还在。新前端这些值在 `Photos.vue`、`Albums.vue` 的 `reactive` 里，刷新即丢。
+筛选记忆是老前端 `photoFilter` store 的 `persist: true`。刷新后收藏、只看视频、排序、当前日期、目录、标签、人脸、是否在回收站都还在。新前端收藏、只看视频、排序和当前目录写在页面本地状态里，刷新即丢。回收站开关已经放在 `photoFilter` store 里，同样没有 `persist`。
 
-## 4. 整目录上传
+## 3. 整目录上传
 
 顶栏按钮打开一个隐藏的 `<input type="file" webkitdirectory>`。只收 `image/*` 和 `video/*`。同一轮共用一个 `batchId`（`Date.now()`），队列并发 10。每个文件还带上 `lastModified`。全部完成后把筛选 store 重置，用来刷新列表。
 

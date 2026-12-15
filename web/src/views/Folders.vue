@@ -4,6 +4,7 @@
       <div class="filter-bar">
         <t-space>
           <t-switch v-model="showStar" label="仅收藏" @change="loadFolders" />
+          <t-tag v-if="photoFilter.trashed" theme="warning" variant="light">回收站</t-tag>
         </t-space>
       </div>
       
@@ -43,18 +44,14 @@
               批量改位置
             </t-button>
             
-            <t-popconfirm
-              content="确定移至回收站吗？"
-              @confirm="trashFolder(row)"
+            <t-button
+              :theme="photoFilter.trashed ? 'primary' : 'danger'"
+              variant="text"
+              size="small"
+              @click="confirmSwitchFolder(row)"
             >
-              <t-button
-                theme="danger"
-                variant="text"
-                size="small"
-              >
-                回收站
-              </t-button>
-            </t-popconfirm>
+              {{ folderAction.button }}
+            </t-button>
           </t-space>
         </template>
       </t-table>
@@ -112,8 +109,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
-import { MessagePlugin } from 'tdesign-vue-next'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import { useRouter } from 'vue-router'
 import {
   getFoldersDataApi,
@@ -122,6 +119,11 @@ import {
   switchTrashFolderApi,
   FolderData
 } from '@/api'
+import { applyFolderTrash, folderTrashPrompt } from '@/folder/trash'
+import { usePhotoFilterStore } from '@/stores/photo-filter'
+
+const photoFilter = usePhotoFilterStore()
+const folderAction = computed(() => folderTrashPrompt(photoFilter.trashed))
 
 const router = useRouter()
 const loading = ref(false)
@@ -153,7 +155,7 @@ const loadFolders = async () => {
   loading.value = true
   try {
     const res = await getFoldersDataApi({
-      trashed: false,
+      trashed: photoFilter.trashed,
       star: showStar.value,
       parent_id: -1
     })
@@ -240,21 +242,33 @@ const confirmUpdateGis = async () => {
   }
 }
 
-const trashFolder = async (folder: FolderData) => {
-  try {
-    const res = await switchTrashFolderApi({
-      to: true,
-      path: folder.path
-    })
-    
-    if (res.code === 0) {
-      MessagePlugin.success(`已移动 ${res.data} 张照片到回收站`)
-      loadFolders()
-    }
-  } catch (error) {
-    console.error('Trash folder error:', error)
-  }
+const confirmSwitchFolder = (folder: FolderData) => {
+  const prompt = folderTrashPrompt(photoFilter.trashed)
+  const dialog = DialogPlugin.confirm({
+    header: prompt.header,
+    body: prompt.body,
+    confirmBtn: '确认',
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      dialog.destroy()
+      try {
+        const outcome = await applyFolderTrash(
+          photoFilter.trashed,
+          folder.path,
+          switchTrashFolderApi,
+        )
+        if (outcome.message) MessagePlugin.success(outcome.message)
+        loadFolders()
+      } catch (error) {
+        console.error('Switch folder trash error:', error)
+      }
+    },
+  })
 }
+
+watch(() => photoFilter.trashed, () => {
+  loadFolders()
+})
 
 onMounted(() => {
   loadFolders()

@@ -5,7 +5,9 @@
       <FolderTree
         ref="folderTreeRef"
         :star="filters.star"
+        :trashed="photoFilter.trashed"
         @select="handleFolderSelect"
+        @moved="clearFolderSelection"
       />
     </div>
     
@@ -15,10 +17,12 @@
         ref="photoGridRef"
         :load-photos-api="loadPhotosApi"
         :total-count="totalCount"
+        :trashed="photoFilter.trashed"
         :empty-text="emptyText"
       >
         <!-- 过滤器插槽 -->
         <template #filters>
+          <t-tag v-if="photoFilter.trashed" theme="warning" variant="light">回收站</t-tag>
           <t-tag
             v-if="selectedFolderPath"
             theme="primary"
@@ -71,16 +75,35 @@
           </t-select>
         </template>
         
+        <template #batch-actions="{ selectedPhotosList }">
+          <t-button
+            v-if="photoFilter.trashed"
+            size="small"
+            theme="primary"
+            @click="batchTrash(selectedPhotosList)"
+          >
+            <template #icon><t-icon name="rollback" /></template>
+            批量恢复
+          </t-button>
+        </template>
+
         <!-- 照片操作插槽 -->
         <template #photo-actions="{ photo }">
-          <t-dropdown-item @click="toggleStar(photo)">
+          <t-dropdown-item v-if="!photoFilter.trashed" @click="toggleStar(photo)">
             <template #prefix-icon>
               <t-icon :name="photo.star ? 'star-filled' : 'star'" />
             </template>
             {{ photo.star ? '取消收藏' : '收藏' }}
           </t-dropdown-item>
+
+          <t-dropdown-item v-if="photoFilter.trashed" @click="trashPhoto(photo)">
+            <template #prefix-icon>
+              <t-icon name="rollback" />
+            </template>
+            恢复
+          </t-dropdown-item>
           
-          <t-dropdown-item theme="error" @click="trashPhoto(photo)">
+          <t-dropdown-item v-else theme="error" @click="trashPhoto(photo)">
             <template #prefix-icon>
               <t-icon name="delete" />
             </template>
@@ -105,14 +128,19 @@
         <!-- 查看器操作插槽 -->
         <template #viewer-actions="{ photo }">
           <t-space direction="vertical" style="width: 100%">
-            <t-button theme="primary" block @click="toggleStarInViewer(photo)">
+            <t-button v-if="!photoFilter.trashed" theme="primary" block @click="toggleStarInViewer(photo)">
               <template #icon>
                 <t-icon :name="photo.star ? 'star-filled' : 'star'" />
               </template>
               {{ photo.star ? '取消收藏' : '收藏' }}
             </t-button>
+
+            <t-button v-if="photoFilter.trashed" theme="primary" block @click="deletePhotoInViewer(photo)">
+              <template #icon><t-icon name="rollback" /></template>
+              恢复照片
+            </t-button>
             
-            <t-button theme="danger" block @click="deletePhotoInViewer(photo)">
+            <t-button v-else theme="danger" block @click="deletePhotoInViewer(photo)">
               <template #icon><t-icon name="delete" /></template>
               删除
             </t-button>
@@ -124,7 +152,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { 
   getPicsApi, 
@@ -136,6 +164,9 @@ import {
 } from '@/api'
 import FolderTree from '@/components/FolderTree.vue'
 import PhotoGrid from '@/components/PhotoGrid.vue'
+import { usePhotoFilterStore } from '@/stores/photo-filter'
+
+const photoFilter = usePhotoFilterStore()
 
 const photoGridRef = ref<InstanceType<typeof PhotoGrid> | null>(null)
 const folderTreeRef = ref<InstanceType<typeof FolderTree> | null>(null)
@@ -216,7 +247,7 @@ const loadPhotosApi = async (start: number, size: number): Promise<Photo[]> => {
     const res = await getPicsApi({
       star: filters.star || undefined,
       video: filters.video || undefined,
-      trashed: false,
+      trashed: photoFilter.trashed,
       start,
       size,
       order: filters.order,
@@ -237,7 +268,7 @@ const loadPhotosApi = async (start: number, size: number): Promise<Photo[]> => {
 // 加载照片总数
 const loadCount = async () => {
   try {
-    const res = await getCountApi({ trashed: false })
+    const res = await getCountApi({ trashed: photoFilter.trashed })
     if (res.code === 0) {
       totalCount.value = res.data
     }
@@ -313,14 +344,14 @@ const toggleStarInViewer = async (photo: Photo) => {
 const trashPhoto = async (photo: Photo) => {
   try {
     await trashPhotosApi([photo.id])
-    MessagePlugin.success('已移至回收站')
+    MessagePlugin.success(photoFilter.trashed ? '已恢复' : '已移至回收站')
     
     // 更新总数并刷新
     totalCount.value--
     photoGridRef.value?.refresh()
   } catch (error) {
     console.error('Trash photo error:', error)
-    MessagePlugin.error('删除失败')
+    MessagePlugin.error(photoFilter.trashed ? '恢复失败' : '删除失败')
   }
 }
 
@@ -330,7 +361,7 @@ const deletePhotoInViewer = async (photo: Photo) => {
     const currentIndex = photoGridRef.value?.currentPhotoIndex || 0
     
     await trashPhotosApi([photo.id])
-    MessagePlugin.success('已移至回收站')
+    MessagePlugin.success(photoFilter.trashed ? '已恢复' : '已移至回收站')
     
     // 更新总数
     totalCount.value--
@@ -346,7 +377,23 @@ const deletePhotoInViewer = async (photo: Photo) => {
     }
   } catch (error) {
     console.error('Delete photo error:', error)
-    MessagePlugin.error('删除失败')
+    MessagePlugin.error(photoFilter.trashed ? '恢复失败' : '删除失败')
+  }
+}
+
+const batchTrash = async (photos: Photo[]) => {
+  try {
+    const ids = photos.map(photo => photo.id)
+    await trashPhotosApi(ids)
+    MessagePlugin.success(photoFilter.trashed
+      ? `已恢复 ${ids.length} 张照片`
+      : `已将 ${ids.length} 张照片移至回收站`)
+    totalCount.value -= ids.length
+    photoGridRef.value?.clearSelection()
+    photoGridRef.value?.refresh()
+  } catch (error) {
+    console.error('Batch trash error:', error)
+    MessagePlugin.error(photoFilter.trashed ? '批量恢复失败' : '批量删除失败')
   }
 }
 
@@ -389,6 +436,10 @@ const handleTagChange = async (value: string[]) => {
     MessagePlugin.error('标签更新失败')
   }
 }
+
+watch(() => photoFilter.trashed, () => {
+  clearFolderSelection()
+})
 
 onMounted(async () => {
   await Promise.all([loadCount(), loadAllTags()])

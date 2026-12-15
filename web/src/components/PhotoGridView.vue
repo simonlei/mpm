@@ -592,6 +592,10 @@ watch(() => props.loadPhotosParams, () => {
   refresh()
 }, { deep: true })
 
+watch(() => props.trashed, () => {
+  refresh()
+})
+
 // 暴露方法给父组件
 defineExpose({
   refresh,

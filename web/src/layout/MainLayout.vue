@@ -111,6 +111,14 @@
       </div>
       
       <div class="header-right">
+        <t-button
+          :theme="photoFilter.trashed ? 'warning' : 'default'"
+          :variant="photoFilter.trashed ? 'base' : 'outline'"
+          @click="photoFilter.switchTrash()"
+        >
+          <template #icon><t-icon name="delete" /></template>
+          回收站
+        </t-button>
         <button type="button" class="user-info" @click="router.push('/user')">
           {{ userStore.user?.name }}
         </button>
@@ -128,10 +136,12 @@ import { ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { DialogPlugin } from 'tdesign-vue-next'
 import { useUserStore } from '@/stores/user'
+import { usePhotoFilterStore } from '@/stores/photo-filter'
 
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
+const photoFilter = usePhotoFilterStore()
 
 const activeMenu = ref('photos')
 const showMenu = ref(false)

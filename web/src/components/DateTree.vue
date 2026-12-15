@@ -1,7 +1,7 @@
 <template>
   <div class="date-tree-container">
     <div class="tree-header">
-      <h3>时间线</h3>
+      <h3>{{ trashed ? '时间线 · 回收站' : '时间线' }}</h3>
       <t-button
         v-if="selectedKey"
         size="small"

@@ -82,11 +82,13 @@
         ref="photoGridViewRef"
         :load-photos-params="loadPhotosParams"
         :total-count="totalCount"
+        :trashed="photoFilter.trashed"
         :empty-text="emptyText"
         :show-activity-action="false"
         @total-count-change="handleTotalCountChange"
       >
         <template #filters>
+          <t-tag v-if="photoFilter.trashed" theme="warning" variant="light">回收站</t-tag>
           <t-tag
             v-if="selectedFace"
             theme="primary"
@@ -125,7 +127,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import {
   getFacesApi,
@@ -135,6 +137,9 @@ import {
   FacesResponse
 } from '@/api'
 import PhotoGridView from '@/components/PhotoGridView.vue'
+import { usePhotoFilterStore } from '@/stores/photo-filter'
+
+const photoFilter = usePhotoFilterStore()
 
 const photoGridViewRef = ref<InstanceType<typeof PhotoGridView> | null>(null)
 
@@ -200,10 +205,25 @@ const loadFaces = async () => {
 }
 
 // 选择人脸
+const loadVisibleCount = async () => {
+  try {
+    const res = await getPicsApi({
+      trashed: photoFilter.trashed,
+      start: 0,
+      size: 1,
+      face_id: selectedFace.value?.face_id,
+    })
+    if (res.code === 0) {
+      totalCount.value = res.data.total_rows
+    }
+  } catch (error) {
+    console.error('Load photo count error:', error)
+  }
+}
+
 const selectFace = async (face: Face) => {
   selectedFace.value = face
-  totalCount.value = face.count
-  // 等待下一个 tick，确保 computed 属性已更新
+  await loadVisibleCount()
   await nextTick()
   photoGridViewRef.value?.refresh()
 }
@@ -211,26 +231,9 @@ const selectFace = async (face: Face) => {
 // 清除人脸选择
 const clearFaceSelection = async () => {
   selectedFace.value = null
-  await loadAllPhotosCount()
-  // 等待下一个 tick，确保 computed 属性已更新
+  await loadVisibleCount()
   await nextTick()
   photoGridViewRef.value?.refresh()
-}
-
-// 加载所有照片总数
-const loadAllPhotosCount = async () => {
-  try {
-    const res = await getPicsApi({
-      trashed: false,
-      start: 0,
-      size: 1
-    })
-    if (res.code === 0) {
-      totalCount.value = res.data.total_rows
-    }
-  } catch (error) {
-    console.error('Load all photos count error:', error)
-  }
 }
 
 // 处理总数变化
@@ -289,9 +292,13 @@ const handleImageError = (e: Event) => {
   target.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"%3E%3Crect fill="%23ddd" width="100" height="100"/%3E%3Ctext x="50" y="55" text-anchor="middle" font-size="16" fill="%23999"%3E无图片%3C/text%3E%3C/svg%3E'
 }
 
+watch(() => photoFilter.trashed, () => {
+  loadVisibleCount()
+})
+
 onMounted(async () => {
   await loadFaces()
-  await loadAllPhotosCount()
+  await loadVisibleCount()
   photoGridViewRef.value?.refresh()
 })
 </script>
