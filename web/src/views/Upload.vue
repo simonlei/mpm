@@ -1,6 +1,29 @@
 <template>
   <div class="upload-container">
     <t-card title="照片上传" :bordered="false">
+      <div class="directory-bar">
+        <t-button
+          theme="default"
+          variant="outline"
+          :disabled="uploading"
+          @click="openDirectoryPicker"
+        >
+          <template #icon><t-icon name="folder" /></template>
+          选择目录
+        </t-button>
+        <span class="toolbar-tip">上传整个目录中的图片和视频，同时最多 {{ uploadConcurrency }} 个</span>
+        <input
+          ref="directoryInput"
+          hidden
+          type="file"
+          multiple
+          accept="image/*,video/*"
+          webkitdirectory
+          directory
+          @change="handleDirectoryChange"
+        />
+      </div>
+
       <div class="upload-area">
         <t-upload
           v-model="files"
@@ -15,22 +38,22 @@
             <div class="drag-content">
               <t-icon name="cloud-upload" size="48px" />
               <div class="tip">点击或拖拽文件到此区域上传</div>
-              <div class="sub-tip">支持批量上传，支持图片和视频</div>
+              <div class="sub-tip">支持图片和视频，单次最多 100 个</div>
             </div>
           </template>
         </t-upload>
       </div>
       
-      <div v-if="files.length > 0" class="action-bar">
+      <div v-if="queued.length > 0" class="action-bar">
         <t-space>
           <t-button
             theme="primary"
             :loading="uploading"
-            :disabled="files.length === 0"
+            :disabled="queued.length === 0"
             @click="startUpload"
           >
             <template #icon><t-icon name="upload" /></template>
-            开始上传 ({{ files.length }})
+            开始上传 ({{ queued.length }})
           </t-button>
           
           <t-button
@@ -43,7 +66,7 @@
         </t-space>
         
         <div class="progress-info">
-          <span>已上传: {{ uploadedCount }} / {{ files.length }}</span>
+          <span>已上传: {{ uploadedCount }} / {{ queued.length }}</span>
           <t-progress
             v-if="uploading"
             :percentage="uploadProgress"
@@ -54,15 +77,15 @@
       </div>
       
       <!-- 上传列表 -->
-      <div v-if="files.length > 0" class="upload-list">
+      <div v-if="queued.length > 0" class="upload-list">
         <div
-          v-for="(file, index) in files"
+          v-for="(file, index) in queued"
           :key="index"
           class="upload-item"
         >
           <div class="file-info">
             <t-icon name="file" />
-            <span class="file-name">{{ file.raw?.name }}</span>
+            <span class="file-name">{{ fileLabel(file.raw) }}</span>
             <span class="file-size">{{ formatSize(file.raw?.size || 0) }}</span>
           </div>
           
@@ -97,6 +120,13 @@ import { ref, computed } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import axios from 'axios'
 import { useUserStore } from '@/stores/user'
+import { usePhotoFilterStore } from '@/stores/photo-filter'
+import {
+  DIRECTORY_UPLOAD_CONCURRENCY,
+  appendPhotoUpload,
+  mediaFiles,
+  uploadDirectoryFiles,
+} from '@/photo/directory-upload'
 
 interface UploadFile {
   raw?: File
@@ -105,13 +135,19 @@ interface UploadFile {
 }
 
 const userStore = useUserStore()
+const photoFilter = usePhotoFilterStore()
 const files = ref<UploadFile[]>([])
+const directoryFiles = ref<UploadFile[]>([])
+const directoryInput = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
 const uploadedCount = ref(0)
+const uploadConcurrency = DIRECTORY_UPLOAD_CONCURRENCY
+
+const queued = computed(() => [...directoryFiles.value, ...files.value])
 
 const uploadProgress = computed(() => {
-  if (files.value.length === 0) return 0
-  return Math.round((uploadedCount.value / files.value.length) * 100)
+  if (queued.value.length === 0) return 0
+  return Math.round((uploadedCount.value / queued.value.length) * 100)
 })
 
 const handleFileChange = (fileList: UploadFile[]) => {
@@ -123,38 +159,81 @@ const handleFileChange = (fileList: UploadFile[]) => {
 
 const clearFiles = () => {
   files.value = []
+  directoryFiles.value = []
   uploadedCount.value = 0
 }
 
+const openDirectoryPicker = () => {
+  const input = directoryInput.value
+  if (!input || uploading.value) return
+  input.webkitdirectory = true
+  input.click()
+}
+
+const handleDirectoryChange = (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const list = input.files
+  if (!list || list.length === 0) return
+  const picked = mediaFiles(list)
+  const skipped = list.length - picked.length
+  input.value = ''
+  if (picked.length === 0) {
+    MessagePlugin.warning('这个目录里没有图片或视频')
+    return
+  }
+  directoryFiles.value = directoryFiles.value.concat(
+    picked.map((file) => ({ raw: file, status: 'waiting' as const })),
+  )
+  if (skipped > 0) {
+    MessagePlugin.info(`已加入 ${picked.length} 个图片和视频，另有 ${skipped} 个文件未加入`)
+  }
+}
+
+const fileLabel = (file?: File) => {
+  if (!file) return ''
+  return file.webkitRelativePath || file.name
+}
+
 const startUpload = async () => {
-  if (files.value.length === 0) return
-  
+  if (uploading.value || queued.value.length === 0) return
+
   uploading.value = true
   uploadedCount.value = 0
-  
-  for (let i = 0; i < files.value.length; i++) {
-    const file = files.value[i]
-    file.status = 'progress'
-    
-    try {
-      await uploadFile(file.raw!)
-      file.status = 'success'
-      uploadedCount.value++
-    } catch (error) {
-      console.error('Upload error:', error)
-      file.status = 'fail'
-    }
-  }
-  
+  const fromDirectory = directoryFiles.value.length > 0
+  const batch = queued.value.slice()
+
+  const result = await uploadDirectoryFiles(
+    batch.map((item) => item.raw).filter((file): file is File => file instanceof File),
+    async (file) => {
+      const item = batch.find((entry) => entry.raw === file)
+      if (item) item.status = 'progress'
+      try {
+        await uploadFile(file)
+        if (item) item.status = 'success'
+        uploadedCount.value += 1
+      } catch (error) {
+        console.error('Upload error:', error)
+        if (item) item.status = 'fail'
+        throw error
+      }
+    },
+  )
+
   uploading.value = false
-  MessagePlugin.success(`上传完成！成功 ${uploadedCount.value} 个`)
+  if (fromDirectory && result.filter) photoFilter.replace(result.filter)
+  if (result.uploaded > 0 && result.failed === 0) {
+    MessagePlugin.success(`上传完成！成功 ${result.uploaded} 个`)
+  } else if (result.uploaded > 0) {
+    MessagePlugin.warning(`上传完成！成功 ${result.uploaded} 个，失败 ${result.failed} 个`)
+  } else {
+    MessagePlugin.error(`上传失败 ${result.failed} 个`)
+  }
 }
 
 const uploadFile = async (file: File) => {
   const formData = new FormData()
-  formData.append('file', file)
-  formData.append('lastModified', file.lastModified.toString())
-  
+  appendPhotoUpload(formData, file)
+
   await axios.post('/api/uploadPhoto', formData, {
     headers: {
       'Content-Type': 'multipart/form-data',
@@ -176,6 +255,18 @@ const formatSize = (bytes: number): string => {
 <style scoped>
 .upload-container {
   height: 100%;
+}
+
+.directory-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.toolbar-tip {
+  font-size: 14px;
+  color: var(--td-text-color-placeholder);
 }
 
 .upload-area {
@@ -242,6 +333,7 @@ const formatSize = (bytes: number): string => {
 .file-name {
   font-size: 14px;
   color: var(--td-text-color-primary);
+  word-break: break-all;
 }
 
 .file-size {

@@ -56,6 +56,18 @@ export const usePhotoFilterStore = defineStore('photoFilter', () => {
     trashed.value = toggledTrashed(trashed.value)
   }
 
+  const replace = (next: PhotoFilterMemory) => {
+    trashed.value = next.trashed
+    star.value = next.star
+    video.value = next.video
+    order.value = next.order
+    dateKey.value = next.dateKey
+    folderId.value = next.folderId
+    folderPath.value = next.folderPath
+    tag.value = next.tag
+    faceId.value = next.faceId
+  }
+
   return {
     trashed,
     star,
@@ -67,5 +79,6 @@ export const usePhotoFilterStore = defineStore('photoFilter', () => {
     tag,
     faceId,
     switchTrash,
+    replace,
   }
 })
