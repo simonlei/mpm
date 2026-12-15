@@ -16,6 +16,7 @@
           :photo="selectedPhoto"
           layout="vertical"
           @update:photo="handlePhotoUpdate"
+          @activity-created="loadActivities"
         >
           <template #tag-editor="{ photo }">
             <t-select

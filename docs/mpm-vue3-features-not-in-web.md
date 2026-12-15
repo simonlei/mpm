@@ -12,7 +12,6 @@
 
 | 能力 | 老前端入口 | 新前端现状 |
 | --- | --- | --- |
-| 用当前照片的时间和坐标新建活动，并带上 `fromPhoto` | 详情悬停卡片上的定位按钮 | 活动页是空表单，`fromPhoto` 固定为 `0`。把照片挂到已有活动两边都有 |
 | 拖拽目录，选择移动或合并 | 相册树 `draggable` + `@drop` | `moveFolderApi` 未使用，相册树不能拖 |
 | 回收站作为全局开关，日期 / 相册 / 人脸都能看已删除内容；整目录恢复 | 顶栏回收站按钮；目录右键「恢复目录」 | 回收站只有时间线，按张恢复。文件夹页只加载未删除目录 |
 | 合并人脸、把当前照片设为代表脸、对当前照片重扫、删掉某个人脸框 | 人脸侧栏、详情按钮、人脸框关闭 | 四个接口已封装，页面未调用 |
@@ -28,57 +27,15 @@
 
 代码在 `web/src/photo/batch-edit.ts`、`web/src/components/BatchPhotoEdit.vue`、`web/src/components/PhotoGrid.vue`。
 
-老前端右键里还有「修改活动」。新前端已有「批量添加到活动」，见下一节开头的 `watch(selectedActivityId)`。选区批量旋转和快捷键 `r` 仍未做，函数体见第 5 节。「应用已复制的 GIS 及时间信息」在老菜单里是注释掉的，照片上不能用；目录上的同名操作见第 3 节，而且复制入口本身没接到按钮上。
+老前端右键里还有「修改活动」。新前端已有「批量添加到活动」。选区批量旋转和快捷键 `r` 仍未做，函数体见第 5 节。「应用已复制的 GIS 及时间信息」在老菜单里是注释掉的，照片上不能用；目录上的同名操作见第 3 节，而且复制入口本身没接到按钮上。
 
 ## 2. 从当前照片创建活动
 
-悬停卡片在照片还没有 `activity` 时可以「以当前照片创建活动」。开始、结束日期都填这张照片的 `taken_date`，经纬度照抄，`fromPhoto` 是这张照片的 id。对话框在 `startDate != null` 时出现，保存或取消后把 `startDate` 清掉用来关掉。
+已经补进 `web`。时间线、相册、人脸、地图、回收站的照片详情共用 `PhotoDetail`。当前照片还没有 `activity` 时，详情操作区有「以当前照片创建活动」。开始、结束日期都填这张照片的 `taken_date`，经纬度照抄（没有坐标时按 `0` 提交，避免 Go 把 `null` 绑失败），`fromPhoto` 是这张照片的 id。名称、开始日期、结束日期必填。保存走 `POST /api/createOrUpdateActivity`，成功后把返回的活动 id 和 `开始日期 名称 描述` 写回这张照片。时间线页会刷新日期树和活动列表，地图会刷新活动列表。
 
-来源：`mpm-vue3/src/pages/dashboard/photos/components/PhotoDescribeTable.vue`、`mpm-vue3/src/pages/activity/ActivityEditDialog.vue`、`mpm-vue3/src/api/activity.ts`、`mpm-vue3/src/api/model/activityModel.ts`。
+活动页单独点「新建活动」仍是空表单，`fromPhoto` 为 `0`。把已有活动套到选中照片上仍是「添加到活动」。
 
-```ts
-function createActivity() {
-  activity.startDate = photo.taken_date;
-  activity.endDate = photo.taken_date;
-  activity.latitude = photo.latitude;
-  activity.longitude = photo.longitude;
-  activity.fromPhoto = photo.id;
-}
-```
-
-```ts
-export interface ActivityModel {
-  id?: number;
-  name?: string;
-  description?: string;
-  startDate?: Date;
-  endDate?: Date;
-  latitude?: number;
-  longitude?: number;
-  fromPhoto?: number;
-}
-
-export function createOrUpdateActivity(activity: ActivityModel) {
-  return request.post<number>({
-    url: '/createOrUpdateActivity', data: {
-      activity: activity,
-      fromPhoto: activity.fromPhoto,
-    }
-  });
-}
-```
-
-把已有活动套到选中照片上，是另一条路径，新前端已经有：
-
-```ts
-watch(selectedActivityId, (newVal) => {
-  photoModule.updateSelectedPhotos(
-    { 'activity': selectedActivityId.value },
-    `已应用活动`);
-});
-```
-
-新前端 `Activities.vue` 保存时写的是 `fromPhoto: 0`，也不会用当前照片预填日期和坐标。
+代码在 `web/src/activity/from-photo.ts`、`web/src/components/PhotoDetail.vue`。
 
 ## 3. 目录拖拽、整目录恢复、回收站全局开关
 

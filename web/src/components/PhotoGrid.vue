@@ -230,6 +230,7 @@
             :key="currentPhoto.id"
             :photo="currentPhoto"
             @update:photo="handlePhotoUpdate"
+            @activity-created="emit('activity-created')"
           >
             <template #tag-editor="{ photo }">
               <slot name="tag-editor" :photo="photo" :tags="currentPhotoTags" :onTagChange="handleTagChange">
@@ -276,6 +277,7 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
   'update:totalCount': [count: number]
   'refresh': []
+  'activity-created': []
 }>()
 
 const loading = ref(false)

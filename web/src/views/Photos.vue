@@ -17,6 +17,7 @@
         :load-photos-api="loadPhotosApi"
         :total-count="totalCount"
         :empty-text="emptyText"
+        @activity-created="handleActivityCreated"
       >
         <!-- 过滤器插槽 -->
         <template #filters>
@@ -338,6 +339,11 @@ const loadAllTags = async () => {
   } catch (error) {
     console.error('Load tags error:', error)
   }
+}
+
+const handleActivityCreated = () => {
+  dateTreeRef.value?.refresh()
+  loadActivities()
 }
 
 // 加载所有活动

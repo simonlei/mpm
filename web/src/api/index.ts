@@ -248,7 +248,7 @@ export const getActivitiesApi = () => {
 }
 
 export const createOrUpdateActivityApi = (data: { activity: Activity; fromPhoto: number }) => {
-  return request.post<ApiResponse<Activity>>('/api/createOrUpdateActivity', data)
+  return request.post<Activity>('/api/createOrUpdateActivity', data)
 }
 
 export const deleteActivityApi = (data: { id: number }) => {

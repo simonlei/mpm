@@ -204,6 +204,17 @@
         </t-button>
         
         <t-button
+          v-if="!photo.activity"
+          theme="default"
+          variant="outline"
+          block
+          @click="openActivityFromPhoto"
+        >
+          <template #icon><t-icon name="location" /></template>
+          以当前照片创建活动
+        </t-button>
+
+        <t-button
           theme="primary"
           variant="outline"
           block
@@ -217,6 +228,65 @@
       </div>
     </div>
     
+    <t-dialog
+      v-model:visible="activityDialogVisible"
+      header="以当前照片创建活动"
+      width="600px"
+      attach="body"
+      :z-index="2600"
+      :on-confirm="saveActivityFromPhoto"
+      :confirm-btn="{ loading: savingActivity, content: '保存' }"
+    >
+      <t-form :data="activityForm" label-align="top">
+        <t-form-item label="活动名称" name="name">
+          <t-input v-model="activityForm.name" placeholder="请输入活动名称" />
+        </t-form-item>
+        <t-form-item label="活动描述" name="description">
+          <t-textarea
+            v-model="activityForm.description"
+            placeholder="请输入活动描述"
+            :autosize="{ minRows: 3, maxRows: 6 }"
+          />
+        </t-form-item>
+        <t-form-item label="开始日期" name="startDate">
+          <t-date-picker
+            v-model="activityForm.startDate"
+            enable-time-picker
+            format="YYYY-MM-DD HH:mm:ss"
+            value-type="YYYY-MM-DD HH:mm:ss"
+            clearable
+            style="width: 100%"
+          />
+        </t-form-item>
+        <t-form-item label="结束日期" name="endDate">
+          <t-date-picker
+            v-model="activityForm.endDate"
+            enable-time-picker
+            format="YYYY-MM-DD HH:mm:ss"
+            value-type="YYYY-MM-DD HH:mm:ss"
+            clearable
+            style="width: 100%"
+          />
+        </t-form-item>
+        <t-form-item label="纬度" name="latitude">
+          <t-input-number
+            v-model="activityForm.latitude"
+            placeholder="请输入纬度"
+            :decimal-places="6"
+            style="width: 100%"
+          />
+        </t-form-item>
+        <t-form-item label="经度" name="longitude">
+          <t-input-number
+            v-model="activityForm.longitude"
+            placeholder="请输入经度"
+            :decimal-places="6"
+            style="width: 100%"
+          />
+        </t-form-item>
+      </t-form>
+    </t-dialog>
+
     <!-- 编辑人脸名字对话框 -->
     <t-dialog
       v-model:visible="editFaceNameVisible"
@@ -238,15 +308,23 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { 
   Photo, 
   FaceForPhoto, 
   getFacesForPhotoApi, 
   updateFaceApi,
-  updateImageApi
+  updateImageApi,
+  createOrUpdateActivityApi
 } from '@/api'
+import {
+  activityDraftFromPhoto,
+  activityFormError,
+  createActivityPayload,
+  photoActivityFields,
+  type ActivityFromPhotoDraft,
+} from '@/activity/from-photo'
 import dayjs from 'dayjs'
 
 interface Props {
@@ -260,6 +338,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   'update:photo': [photo: Photo]
+  'activity-created': []
 }>()
 
 const viewerImageRef = ref<HTMLImageElement | null>(null)
@@ -291,6 +370,57 @@ const editFaceNameForm = ref({
   name: ''
 })
 
+const activityDialogVisible = ref(false)
+const savingActivity = ref(false)
+const activityForm = reactive<ActivityFromPhotoDraft>({
+  name: '',
+  description: '',
+  startDate: '',
+  endDate: '',
+  latitude: 0,
+  longitude: 0,
+  fromPhoto: 0,
+})
+
+const openActivityFromPhoto = () => {
+  const draft = activityDraftFromPhoto({
+    ...props.photo,
+    taken_date: formatDateTime(props.photo.taken_date),
+  })
+  if (!draft) return
+  Object.assign(activityForm, draft)
+  activityDialogVisible.value = true
+}
+
+const saveActivityFromPhoto = async () => {
+  if (savingActivity.value) return
+  const error = activityFormError(activityForm)
+  if (error) {
+    MessagePlugin.warning(error)
+    return
+  }
+
+  savingActivity.value = true
+  try {
+    const response = await createOrUpdateActivityApi(createActivityPayload(activityForm))
+    const patch = response.code === 0 && response.data
+      ? photoActivityFields(response.data)
+      : null
+    if (!patch) {
+      MessagePlugin.error('创建失败')
+      return
+    }
+    emit('update:photo', { ...props.photo, ...patch })
+    emit('activity-created')
+    MessagePlugin.success('创建成功')
+    activityDialogVisible.value = false
+  } catch (error) {
+    console.error('Create activity from photo error:', error)
+  } finally {
+    savingActivity.value = false
+  }
+}
+
 // 旋转功能
 const rotating = ref(false)
 
@@ -308,6 +438,7 @@ watch(() => props.photo, (newPhoto) => {
     editDateTimeValue.value = ''
     showFaceBoxes.value = false
     facesForPhoto.value = []
+    activityDialogVisible.value = false
   }
 }, { immediate: true })
 
