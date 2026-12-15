@@ -1,4 +1,5 @@
 import request, { ApiResponse } from '@/utils/request'
+import type { UserWritePayload } from '@/user/form'
 
 // ============ 用户相关 ============
 export interface LoginParams {
@@ -17,6 +18,33 @@ export interface UserInfo {
 
 export const loginApi = (data: LoginParams) => {
   return request.post<ApiResponse<UserInfo>>('/api/checkPassword', data)
+}
+
+export interface ManagedUser {
+  id: number
+  account: string
+  name: string
+  is_admin: boolean | null
+  face_id: number
+  signature?: string
+}
+
+export type { UserWritePayload }
+
+export const loadUsersApi = () => {
+  return request.post<ManagedUser[]>('/api/loadUsers')
+}
+
+export const loadUserApi = (data: { id: number }) => {
+  return request.post<ManagedUser>('/api/loadUser', data)
+}
+
+export const deleteUserApi = (data: { id: number }) => {
+  return request.post<boolean>('/api/deleteUser', data)
+}
+
+export const createOrUpdateUserApi = (data: UserWritePayload) => {
+  return request.post<boolean>('/api/createOrUpdateUser', data)
 }
 
 // ============ 照片相关 ============

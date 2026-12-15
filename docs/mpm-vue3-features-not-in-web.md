@@ -2,9 +2,9 @@
 
 对比范围是两个前端：`mpm-vue3` 和 `web`。后端以 `mpm-go` 为准。`mpm-vue3` 删除后，仍可按下面的片段把这些交互补回 `web`。路径是删除前的源码位置。
 
-两边都已经有的能力不再展开：登录、按时间浏览、按相册浏览、地图、人脸列表（改名、收藏、隐藏、按名字过滤）、活动的新建编辑删除、标签筛选和编辑、只看收藏、只看视频、按 id / 拍摄时间 / 大小 / 宽高排序、单张照片改描述和拍摄时间、旋转、下载原图、播放视频、详情里画人脸框并改人名、批量收藏、批量加入已有活动、批量删除、Ctrl / Shift 点选、回收站按时间线浏览和清空、按文件上传图片和视频。
+两边都已经有的能力不再展开：登录、个人中心改自己的姓名和密码、管理员创建列表编辑删除用户、按时间浏览、按相册浏览、地图、人脸列表（改名、收藏、隐藏、按名字过滤）、活动的新建编辑删除、标签筛选和编辑、只看收藏、只看视频、按 id / 拍摄时间 / 大小 / 宽高排序、单张照片改描述和拍摄时间、旋转、下载原图、播放视频、详情里画人脸框并改人名、批量收藏、批量加入已有活动、批量删除、Ctrl / Shift 点选、回收站按时间线浏览和清空、按文件上传图片和视频。
 
-`web/src/api/index.ts` 里已经封装、页面还没调用的接口：`moveFolderApi`、`mergeFaceApi`、`removePhotoFaceInfoApi`、`rescanFaceApi`，以及 `updateFaceApi` 的 `selected_face`。用户的创建、列表、编辑、删除连封装都没有。
+`web/src/api/index.ts` 里已经封装、页面还没调用的接口：`moveFolderApi`、`mergeFaceApi`、`removePhotoFaceInfoApi`、`rescanFaceApi`，以及 `updateFaceApi` 的 `selected_face`。
 
 老前端请求体多用驼峰（`fromPath`、`faceId`、`toDate`）。Go 收的是蛇形（`from_path`、`face_id`、`to_date`）。下面片段保持 Vue 原文，接到新前端时改用 `web` 里已有的 API 字段名。
 
@@ -12,7 +12,6 @@
 
 | 能力 | 老前端入口 | 新前端现状 |
 | --- | --- | --- |
-| 改自己的姓名和密码；管理员创建、列表、编辑、删除用户 | `/user/index`、`/user/create`、`/user/list`、`/user/edit/:id` | 只有登录和退出 |
 | 对选中的多张照片一起改时间、描述、经纬度 | 照片网格右键 | 时间和描述只能在详情里改一张；经纬度只展示 |
 | 用当前照片的时间和坐标新建活动，并带上 `fromPhoto` | 详情悬停卡片上的定位按钮 | 活动页是空表单，`fromPhoto` 固定为 `0`。把照片挂到已有活动两边都有 |
 | 拖拽目录，选择移动或合并 | 相册树 `draggable` + `@drop` | `moveFolderApi` 未使用，相册树不能拖 |
@@ -22,106 +21,7 @@
 | 筛选条件刷新后还在 | `photoFilter` store，`persist: true` | 筛选写在页面本地状态里 |
 | 选整个目录上传，最多 10 个并发 | 顶栏上传按钮，`webkitdirectory` | 逐个文件或拖文件，最多 100 个，传完一个再传下一个 |
 
-## 1. 用户管理
-
-普通用户可以改自己的姓名、密码、是否管理员标记。管理员另外有创建、列表、编辑、删除。非管理员看不到 `roleCode: 'admin'` 的路由。
-
-来源：`mpm-vue3/src/api/users.ts`、`mpm-vue3/src/router/modules/user.ts`、`mpm-vue3/src/store/modules/permission.ts`、`mpm-vue3/src/pages/user/PasswordEditor.vue`、`mpm-vue3/src/pages/user/list.vue`。个人中心页只是把当前用户传给 `PasswordEditor`，`isCreate` 为 false。
-
-```ts
-const Api = {
-  CheckPassword: '/checkPassword',
-  CreateOrUpdateUser: '/createOrUpdateUser',
-  LoadUsers: '/loadUsers',
-  LoadUser: '/loadUser',
-  DeleteUser: '/deleteUser',
-};
-
-export function loadUser(id: number) {
-  return request.post<User>({ url: Api.LoadUser, data: { id: id } });
-}
-
-export function deleteUser(id: number) {
-  return request.post<Boolean>({ url: Api.DeleteUser, data: { id: id } });
-}
-
-export function loadUsers() {
-  return request.post<User[]>({ url: Api.LoadUsers, });
-}
-
-export function createOrUpdateUser(user: User) {
-  return request.post<Boolean>({ url: Api.CreateOrUpdateUser, data: user });
-}
-```
-
-`User` 字段：`id`、`account`、`isAdmin`、`name`、`passwd`、`faceId`、`signature`。表单实际提交的是 `account`、`name`、`isAdmin`、`passwd`，编辑时再带上 `id`。创建时登录名可改，编辑时登录名禁用。密码创建时必填；编辑时留空表示不改。确认密码必须和密码一致。
-
-```ts
-const onSubmit = ({validateResult, firstError, e}) => {
-  e.preventDefault();
-  if (validateResult === true) {
-    const user = {} as User;
-    Object.assign(user, formData);
-    if (props.id != null) user.id = props.id;
-    createOrUpdateUser(user).then(() => MessagePlugin.success('提交成功'))
-    .catch((ex) => {
-      MessagePlugin.error('失败 ' + ex)
-    });
-  } else {
-    MessagePlugin.warning(firstError);
-  }
-};
-```
-
-管理员路由：
-
-```ts
-{
-  path: 'create',
-  name: 'CreateUser',
-  component: () => import('@/pages/user/create.vue'),
-  meta: {title: '创建用户', roleCode: 'admin',},
-},
-{
-  path: 'list',
-  name: 'ListUser',
-  component: () => import('@/pages/user/list.vue'),
-  meta: {title: '用户列表', roleCode: 'admin',},
-},
-{
-  path: 'edit/:id',
-  name: 'EditUser',
-  component: () => import('@/pages/user/edit.vue'),
-  meta: {title: '编辑用户', roleCode: 'admin', hidden: true},
-},
-```
-
-```ts
-function filterPermissionsRouters(routes: Array<RouteRecordRaw>, isAdmin: Boolean) {
-  const res = [];
-  const removeRoutes = [];
-  routes.forEach((route) => {
-    const children = [];
-    route.children?.forEach((childRouter) => {
-      const roleCode = childRouter.meta?.roleCode || childRouter.name;
-      if ((!isAdmin && ('admin' == roleCode))) {
-        removeRoutes.push(childRouter);
-      } else {
-        children.push(childRouter);
-      }
-    });
-    if (children.length > 0) {
-      route.children = children;
-      res.push(route);
-    }
-  });
-  return {accessedRouters: res, removeRoutes};
-}
-```
-
-列表页拉 `/loadUsers`，编辑跳到 `/user/edit/${row.id}`，删除调用 `deleteUser(row.id)` 后重新拉列表。
-
-## 2. 批量修改选中照片的时间、描述、经纬度
+## 1. 批量修改选中照片的时间、描述、经纬度
 
 网格右键对 `selectedIndexes` 里的每张已加载照片调用 `updateImage`。没选中时提示「请选中照片后再试」。时间对话框的初始值取最后选中的那张的 `taken_date`。经纬度按 `纬度,经度` 拆成两项，不是两项就报错。
 
@@ -176,7 +76,7 @@ function changePhotoDesc() {
 
 右键菜单四项：修改选中照片的时间、描述、GIS、活动。活动那一项打开活动选择框，选中后写 `activity`。见下一节开头的 `watch(selectedActivityId)`。
 
-「应用已复制的 GIS 及时间信息」在这个菜单里是注释掉的，照片上不能用。目录上的同名操作见第 4 节，而且复制入口本身没接到按钮上。
+「应用已复制的 GIS 及时间信息」在这个菜单里是注释掉的，照片上不能用。目录上的同名操作见第 3 节，而且复制入口本身没接到按钮上。
 
 批量写回：
 
@@ -217,7 +117,7 @@ async rotateSelectedPhotos() {
 
 新前端详情里已经能对一张照片做旋转、改描述、改时间。缺的是对当前选区一次改时间、描述、经纬度，以及一次旋转多张。
 
-## 3. 从当前照片创建活动
+## 2. 从当前照片创建活动
 
 悬停卡片在照片还没有 `activity` 时可以「以当前照片创建活动」。开始、结束日期都填这张照片的 `taken_date`，经纬度照抄，`fromPhoto` 是这张照片的 id。对话框在 `startDate != null` 时出现，保存或取消后把 `startDate` 清掉用来关掉。
 
@@ -267,7 +167,7 @@ watch(selectedActivityId, (newVal) => {
 
 新前端 `Activities.vue` 保存时写的是 `fromPhoto: 0`，也不会用当前照片预填日期和坐标。
 
-## 4. 目录拖拽、整目录恢复、回收站全局开关
+## 3. 目录拖拽、整目录恢复、回收站全局开关
 
 ### 拖拽移动或合并
 
@@ -418,7 +318,7 @@ export const photoFilterStore = defineStore('photoFilter', {
 
 `getPics`、`getPicsDate`、`getFoldersData` 都带上 `trashed` 和 `star`。新前端回收站页自己传 `trashed: true`，并且只有时间线，没有按相册或人脸看回收站，也没有整目录恢复。
 
-## 5. 人脸：合并、代表脸、重扫、删掉一个框
+## 4. 人脸：合并、代表脸、重扫、删掉一个框
 
 改名、收藏、隐藏、按名字过滤、显示隐藏人脸，新前端 `Faces.vue` 已经有。下面四项没有。
 
@@ -540,7 +440,7 @@ export function changeFaceName(face: FaceInfo) {
 }
 ```
 
-## 6. 网格快捷键、跳到第 N 张、筛选记忆
+## 5. 网格快捷键、跳到第 N 张、筛选记忆
 
 输入框和文本域聚焦时不响应。方向键按 `gridItems`（一行的张数）上下移动。Shift 会走范围选择。详情已经打开时，移动选中项会跟着换大图。
 
@@ -659,9 +559,9 @@ const jumpTo = (value: number, context) => {
 };
 ```
 
-筛选记忆就是第 4 节那个 `photoFilter` store 的 `persist: true`。刷新后收藏、只看视频、排序、当前日期、目录、标签、人脸、是否在回收站都还在。新前端这些值在 `Photos.vue`、`Albums.vue` 的 `reactive` 里，刷新即丢。
+筛选记忆就是第 3 节那个 `photoFilter` store 的 `persist: true`。刷新后收藏、只看视频、排序、当前日期、目录、标签、人脸、是否在回收站都还在。新前端这些值在 `Photos.vue`、`Albums.vue` 的 `reactive` 里，刷新即丢。
 
-## 7. 整目录上传
+## 6. 整目录上传
 
 顶栏按钮打开一个隐藏的 `<input type="file" webkitdirectory>`。只收 `image/*` 和 `video/*`。同一轮共用一个 `batchId`（`Date.now()`），队列并发 10。每个文件还带上 `lastModified`。全部完成后把筛选 store 重置，用来刷新列表。
 

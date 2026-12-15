@@ -42,6 +42,12 @@ export const useUserStore = defineStore('user', () => {
     localStorage.setItem('account', userData.account)
   }
 
+  const patchUser = (partial: Partial<Pick<User, 'name' | 'is_admin'>>) => {
+    if (!user.value) return
+    user.value = { ...user.value, ...partial }
+    localStorage.setItem('user', JSON.stringify(user.value))
+  }
+
   // 登出
   const logout = () => {
     user.value = null
@@ -54,6 +60,8 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem('account')
   }
 
+  checkAuth()
+
   return {
     user,
     signature,
@@ -61,6 +69,7 @@ export const useUserStore = defineStore('user', () => {
     isAuthenticated,
     checkAuth,
     login,
+    patchUser,
     logout
   }
 })

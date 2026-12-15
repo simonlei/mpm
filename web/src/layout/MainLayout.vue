@@ -78,6 +78,20 @@
               回收站
             </t-menu-item>
             
+            <t-menu-item value="user">
+              <template #icon>
+                <t-icon name="user-circle" />
+              </template>
+              个人中心
+            </t-menu-item>
+
+            <t-menu-item v-if="userStore.user?.is_admin" value="users">
+              <template #icon>
+                <t-icon name="usergroup" />
+              </template>
+              用户管理
+            </t-menu-item>
+
             <!-- 管理菜单 - 仅管理员可见 -->
             <t-menu-item v-if="userStore.user?.is_admin" value="admin">
               <template #icon>
@@ -97,7 +111,9 @@
       </div>
       
       <div class="header-right">
-        <span class="user-info">{{ userStore.user?.name }}</span>
+        <button type="button" class="user-info" @click="router.push('/user')">
+          {{ userStore.user?.name }}
+        </button>
       </div>
     </t-header>
     
@@ -108,7 +124,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { DialogPlugin } from 'tdesign-vue-next'
 import { useUserStore } from '@/stores/user'
@@ -120,10 +136,9 @@ const userStore = useUserStore()
 const activeMenu = ref('photos')
 const showMenu = ref(false)
 
-watch(() => route.name, (newName) => {
-  if (newName && typeof newName === 'string') {
-    activeMenu.value = newName.toLowerCase()
-  }
+watch(() => route.path, (path) => {
+  const segment = path.split('/').filter(Boolean)[0]
+  if (segment) activeMenu.value = segment
 }, { immediate: true })
 
 const handleMenuChange = (value: string) => {
@@ -245,6 +260,15 @@ const handleLogout = () => {
 .user-info {
   font-size: 14px;
   color: var(--td-text-color-secondary);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.user-info:hover {
+  color: var(--td-brand-color);
 }
 
 .main-content {

@@ -68,6 +68,30 @@ const routes: RouteRecordRaw[] = [
         name: 'Admin',
         component: () => import('@/views/Admin.vue'),
         meta: { title: '管理', requiresAdmin: true }
+      },
+      {
+        path: '/user',
+        name: 'User',
+        component: () => import('@/views/UserProfile.vue'),
+        meta: { title: '个人中心' }
+      },
+      {
+        path: '/users',
+        name: 'Users',
+        component: () => import('@/views/Users.vue'),
+        meta: { title: '用户列表', requiresAdmin: true }
+      },
+      {
+        path: '/users/new',
+        name: 'UserCreate',
+        component: () => import('@/views/UserEdit.vue'),
+        meta: { title: '创建用户', requiresAdmin: true }
+      },
+      {
+        path: '/users/:id',
+        name: 'UserEdit',
+        component: () => import('@/views/UserEdit.vue'),
+        meta: { title: '编辑用户', requiresAdmin: true }
       }
     ]
   }
