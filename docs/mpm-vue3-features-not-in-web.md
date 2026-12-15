@@ -19,25 +19,7 @@
 | 筛选条件刷新后还在 | `photoFilter` store，`persist: true` | 筛选写在页面本地状态里 |
 | 选整个目录上传，最多 10 个并发 | 顶栏上传按钮，`webkitdirectory` | 逐个文件或拖文件，最多 100 个，传完一个再传下一个 |
 
-## 1. 批量修改选中照片的时间、描述、经纬度
-
-已经补进 `web`。时间线、相册、人脸这三个网格共用 `PhotoGrid`。选中照片后，工具栏「修改选中」或网格右键可以改拍摄时间、描述、经纬度。回收站网格不提供这三项。
-
-没选中时提示「请选中照片后再试」。只写已经加载的照片，每张调一次 `POST /api/updateImage`，把返回字段写回网格缓存。时间对话框的初始值是最后选中那张的 `taken_date`。经纬度输入是 `纬度,经度`（例如 `22.57765,113.9504277778`）；拆开不是两项，或某一项为空、不是数字，提示「请按照 纬度,经度 模式来输入」。描述可以留空。
-
-代码在 `web/src/photo/batch-edit.ts`、`web/src/components/BatchPhotoEdit.vue`、`web/src/components/PhotoGrid.vue`。
-
-老前端右键里还有「修改活动」。新前端已有「批量添加到活动」。选区批量旋转和快捷键 `r` 仍未做，函数体见第 5 节。「应用已复制的 GIS 及时间信息」在老菜单里是注释掉的，照片上不能用；目录上的同名操作见第 3 节，而且复制入口本身没接到按钮上。
-
-## 2. 从当前照片创建活动
-
-已经补进 `web`。时间线、相册、人脸、地图、回收站的照片详情共用 `PhotoDetail`。当前照片还没有 `activity` 时，详情操作区有「以当前照片创建活动」。开始、结束日期都填这张照片的 `taken_date`，经纬度照抄（没有坐标时按 `0` 提交，避免 Go 把 `null` 绑失败），`fromPhoto` 是这张照片的 id。名称、开始日期、结束日期必填。保存走 `POST /api/createOrUpdateActivity`，成功后把返回的活动 id 和 `开始日期 名称 描述` 写回这张照片。时间线页会刷新日期树和活动列表，地图会刷新活动列表。
-
-活动页单独点「新建活动」仍是空表单，`fromPhoto` 为 `0`。把已有活动套到选中照片上仍是「添加到活动」。
-
-代码在 `web/src/activity/from-photo.ts`、`web/src/components/PhotoDetail.vue`。
-
-## 3. 目录拖拽、整目录恢复、回收站全局开关
+## 1. 目录拖拽、整目录恢复、回收站全局开关
 
 ### 拖拽移动或合并
 
@@ -188,7 +170,7 @@ export const photoFilterStore = defineStore('photoFilter', {
 
 `getPics`、`getPicsDate`、`getFoldersData` 都带上 `trashed` 和 `star`。新前端回收站页自己传 `trashed: true`，并且只有时间线，没有按相册或人脸看回收站，也没有整目录恢复。
 
-## 4. 人脸：合并、代表脸、重扫、删掉一个框
+## 2. 人脸：合并、代表脸、重扫、删掉一个框
 
 改名、收藏、隐藏、按名字过滤、显示隐藏人脸，新前端 `Faces.vue` 已经有。下面四项没有。
 
@@ -310,7 +292,7 @@ export function changeFaceName(face: FaceInfo) {
 }
 ```
 
-## 5. 网格快捷键、跳到第 N 张、筛选记忆
+## 3. 网格快捷键、跳到第 N 张、筛选记忆
 
 输入框和文本域聚焦时不响应。方向键按 `gridItems`（一行的张数）上下移动。Shift 会走范围选择。详情已经打开时，移动选中项会跟着换大图。
 
@@ -445,9 +427,9 @@ const jumpTo = (value: number, context) => {
 };
 ```
 
-筛选记忆就是第 3 节那个 `photoFilter` store 的 `persist: true`。刷新后收藏、只看视频、排序、当前日期、目录、标签、人脸、是否在回收站都还在。新前端这些值在 `Photos.vue`、`Albums.vue` 的 `reactive` 里，刷新即丢。
+筛选记忆就是第 1 节那个 `photoFilter` store 的 `persist: true`。刷新后收藏、只看视频、排序、当前日期、目录、标签、人脸、是否在回收站都还在。新前端这些值在 `Photos.vue`、`Albums.vue` 的 `reactive` 里，刷新即丢。
 
-## 6. 整目录上传
+## 4. 整目录上传
 
 顶栏按钮打开一个隐藏的 `<input type="file" webkitdirectory>`。只收 `image/*` 和 `video/*`。同一轮共用一个 `batchId`（`Date.now()`），队列并发 10。每个文件还带上 `lastModified`。全部完成后把筛选 store 重置，用来刷新列表。
 
