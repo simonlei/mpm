@@ -135,6 +135,7 @@
 import { ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { DialogPlugin } from 'tdesign-vue-next'
+import { logoutApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 import { usePhotoFilterStore } from '@/stores/photo-filter'
 
@@ -161,7 +162,12 @@ const handleLogout = () => {
   const dialog = DialogPlugin.confirm({
     header: '退出登录',
     body: '确定要退出登录吗？',
-    onConfirm: () => {
+    onConfirm: async () => {
+      try {
+        await logoutApi()
+      } catch (error) {
+        console.error('Logout error:', error)
+      }
       userStore.logout()
       router.push('/login')
       dialog.destroy()

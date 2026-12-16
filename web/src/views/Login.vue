@@ -53,7 +53,7 @@ import { useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { loginApi } from '@/api'
 import { useUserStore } from '@/stores/user'
-import CryptoJS from 'crypto-js'
+import { profileFromLogin } from '@/user/session'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -81,7 +81,7 @@ const onSubmit = async () => {
     const res = await loginApi(formData)
     
     if (res.code === 0) {
-      userStore.login(res.data)
+      userStore.login(profileFromLogin(res.data))
       MessagePlugin.success('登录成功')
       router.push('/')
     }

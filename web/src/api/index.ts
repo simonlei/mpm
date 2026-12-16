@@ -7,17 +7,21 @@ export interface LoginParams {
   passwd: string
 }
 
-export interface UserInfo {
+export interface LoginResult {
   id: number
   account: string
   name: string
   is_admin: boolean
   face_id: number
-  signature: string
+  token: string
 }
 
 export const loginApi = (data: LoginParams) => {
-  return request.post<ApiResponse<UserInfo>>('/api/checkPassword', data)
+  return request.post<LoginResult>('/api/checkPassword', data)
+}
+
+export const logoutApi = () => {
+  return request.post<boolean>('/api/logout')
 }
 
 export interface ManagedUser {
@@ -26,7 +30,6 @@ export interface ManagedUser {
   name: string
   is_admin: boolean | null
   face_id: number
-  signature?: string
 }
 
 export type { UserWritePayload }
@@ -289,11 +292,6 @@ export interface ProgressData {
 
 export const getProgressApi = (taskId: string) => {
   return request.get<ApiResponse<ProgressData>>(`/api/getProgress/${taskId}`)
-}
-
-// ============ 工具 ============
-export const getTotpApi = () => {
-  return request.post<ApiResponse<string>>('/api/totp')
 }
 
 // ============ 管理相关 ============

@@ -1,88 +1,98 @@
 package main
 
 import (
-	"crypto/sha256"
-	"fmt"
+	"strings"
+
 	"mpm-go/model"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
-func checkPassword(c *gin.Context) {
+func createOrUpdateUser(c *gin.Context) {
+	actor := currentUser(c)
 	var req model.TUser
-	c.BindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil {
+		panic("参数错误")
+	}
+	if err := authorizeUserWrite(actor, req.ID); err != nil {
+		panic(err.Error())
+	}
+	if req.ID == 0 {
+		if strings.TrimSpace(req.Account) == "" || req.Passwd == "" {
+			panic("请填写账号和密码")
+		}
+		req.Salt = ""
+		req.Passwd = hashPassword(req.Passwd)
+		if req.IsAdmin == nil {
+			admin := false
+			req.IsAdmin = &admin
+		}
+		db().Create(&req)
+		c.JSON(200, Response{0, true})
+		return
+	}
+
 	var user model.TUser
-	db().First(&user, "account = ?", req.Account)
+	db().First(&user, "id = ?", req.ID)
 	if user.ID == 0 {
 		panic("用户不存在")
 	}
-	calcedPwd := fmt.Sprintf("%X", sha256.Sum256([]byte(req.Passwd+user.Salt)))
-	l.Info("Calced pwd is ", calcedPwd)
-	if calcedPwd == user.Passwd {
+	next := applyUserWrite(actor, accountFromModel(user), userChange{
+		ID:         req.ID,
+		Account:    req.Account,
+		Name:       req.Name,
+		FaceID:     req.FaceId,
+		IsAdmin:    req.IsAdmin != nil && *req.IsAdmin,
+		IsAdminSet: req.IsAdmin != nil,
+		Passwd:     req.Passwd,
+	})
+	user.Name = next.Name
+	user.FaceId = next.FaceID
+	admin := next.IsAdmin
+	user.IsAdmin = &admin
+	if req.Passwd != "" {
+		user.Passwd = hashPassword(req.Passwd)
 		user.Salt = ""
-		user.Passwd = ""
-		user.Signature = calcSignature(req.Account, "")
-	} else {
-		panic("密码不正确")
-	}
-	c.JSON(200, Response{0, user})
-}
-
-func calcSignature(user, timestamp string) string {
-	var token model.Meta
-	db().First(&token, "`c_key` =?", "login_token")
-	if token.ID == 0 {
-		token.Key = "login_token"
-		token.Value = uuid.NewString()
-		db().Create(&token)
-	}
-	return getMD5Hash(user + token.Value + timestamp)
-}
-
-func createOrUpdateUser(c *gin.Context) {
-	var req model.TUser
-	c.BindJSON(&req)
-	var user model.TUser
-	if req.ID > 0 {
-		db().First(&user, "id =?", req.ID)
-	}
-	if user.ID == 0 {
-		req.ID = 0
-		req.Salt = uuid.NewString()
-		req.Passwd = fmt.Sprintf("%X", sha256.Sum256([]byte(req.Passwd+req.Salt)))
-		db().Create(&req)
-	} else {
-		user.Name = req.Name
-		user.FaceId = req.FaceId
-		user.IsAdmin = req.IsAdmin
-		if req.Passwd != "" {
-			user.Passwd = fmt.Sprintf("%X", sha256.Sum256([]byte(req.Passwd+user.Salt)))
+		db().Save(&user)
+		requestAuth().revokeUser(user.ID)
+		if actor.ID == user.ID {
+			clearSessionCookie(c)
 		}
+	} else {
 		db().Save(&user)
 	}
 	c.JSON(200, Response{0, true})
 }
 
 func loadUsers(c *gin.Context) {
+	if !currentUser(c).IsAdmin {
+		panic(errForbidden.Error())
+	}
 	var users []model.TUser
 	db().Find(&users)
 	c.JSON(200, Response{0, users})
 }
 
 func loadUser(c *gin.Context) {
+	actor := currentUser(c)
 	var req IdReq
 	c.BindJSON(&req)
+	if err := authorizeLoadUser(actor, int64(req.Id)); err != nil {
+		panic(err.Error())
+	}
 	var user model.TUser
-	db().First(&user, "id =?", req.Id)
-	user.Salt = ""
-	user.Passwd = ""
+	db().First(&user, "id = ?", req.Id)
 	c.JSON(200, Response{0, user})
 }
 
 func deleteUser(c *gin.Context) {
+	actor := currentUser(c)
 	var req IdReq
 	c.BindJSON(&req)
+	if err := authorizeDelete(actor, int64(req.Id)); err != nil {
+		panic(err.Error())
+	}
 	db().Delete(&model.TUser{}, req.Id)
+	requestAuth().revokeUser(int64(req.Id))
 	c.JSON(200, Response{0, true})
 }

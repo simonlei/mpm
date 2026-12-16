@@ -7,7 +7,7 @@ import javax.inject.Singleton
 
 /**
  * 认证拦截器
- * 自动在请求头中添加Signature和Account
+ * 自动在请求头中添加 Bearer 令牌
  */
 @Singleton
 class AuthInterceptor @Inject constructor(
@@ -16,20 +16,13 @@ class AuthInterceptor @Inject constructor(
     
     override fun intercept(chain: Interceptor.Chain): Response {
         val originalRequest = chain.request()
-        
-        // 获取认证信息
-        val signature = authProvider.getSignature()
-        val account = authProvider.getAccount()
-        
-        // 如果没有认证信息，直接返回原始请求
-        if (signature.isNullOrEmpty() || account.isNullOrEmpty()) {
+        val token = authProvider.getToken()
+        if (token.isNullOrEmpty()) {
             return chain.proceed(originalRequest)
         }
         
-        // 添加认证头
         val newRequest = originalRequest.newBuilder()
-            .addHeader("Signature", signature)
-            .addHeader("Account", account)
+            .header("Authorization", "Bearer $token")
             .build()
         
         return chain.proceed(newRequest)
@@ -41,6 +34,5 @@ class AuthInterceptor @Inject constructor(
  * 由数据层实现
  */
 interface AuthProvider {
-    fun getSignature(): String?
-    fun getAccount(): String?
+    fun getToken(): String?
 }

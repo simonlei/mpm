@@ -39,7 +39,7 @@ class AuthRepository @Inject constructor(
                 is Result.Success -> {
                     // 保存认证信息
                     preferencesManager.setAccount(result.data.account)
-                    preferencesManager.setSignature(result.data.signature)
+                    preferencesManager.setToken(result.data.token)
                 }
                 is Result.Error -> {
                     throw result.exception
@@ -56,7 +56,11 @@ class AuthRepository @Inject constructor(
      * 清除本地认证信息
      */
     suspend fun logout() {
-        preferencesManager.clearAuth()
+        try {
+            safeApiCall { apiService.logout() }
+        } finally {
+            preferencesManager.clearAuth()
+        }
     }
     
     /**
@@ -64,8 +68,8 @@ class AuthRepository @Inject constructor(
      * @return Flow<Boolean> 是否已登录
      */
     fun isLoggedIn(): Flow<Boolean> {
-        return preferencesManager.signature.map { signature ->
-            !signature.isNullOrEmpty()
+        return preferencesManager.token.map { token ->
+            !token.isNullOrEmpty()
         }
     }
     

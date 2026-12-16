@@ -19,7 +19,7 @@
       <t-input v-model="formData.name" placeholder="请输入姓名" />
     </t-form-item>
 
-    <t-form-item label="管理员" name="is_admin">
+    <t-form-item v-if="showAdmin" label="管理员" name="is_admin">
       <t-switch v-model="formData.is_admin" />
     </t-form-item>
 
@@ -70,8 +70,10 @@ const props = withDefaults(defineProps<{
     face_id?: number
   }
   submitting?: boolean
+  showAdmin?: boolean
 }>(), {
   submitting: false,
+  showAdmin: true,
 })
 
 const emit = defineEmits<{

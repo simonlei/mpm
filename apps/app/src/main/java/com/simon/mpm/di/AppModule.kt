@@ -60,12 +60,8 @@ object AppModule {
     @Singleton
     fun provideAuthInterceptor(preferencesManager: PreferencesManager): AuthInterceptor {
         val authProvider = object : AuthProvider {
-            override fun getSignature(): String? {
-                return runBlocking { preferencesManager.signature.first() }
-            }
-            
-            override fun getAccount(): String? {
-                return runBlocking { preferencesManager.account.first() }
+            override fun getToken(): String? {
+                return runBlocking { preferencesManager.token.first() }
             }
         }
         return AuthInterceptor(authProvider)

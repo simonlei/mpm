@@ -357,6 +357,9 @@ func updatePhotoActivity(req *UpdateImageRequest) {
 
 // fixZeroDimensionPhotos 修复宽高为0的图片和视频
 func fixZeroDimensionPhotos(c *gin.Context) {
+	if err := requireAdmin(currentUser(c)); err != nil {
+		panic(err.Error())
+	}
 	l.Info("Starting to fix photos/videos with zero dimensions")
 
 	total, success, err := fixPhotosWithZeroDimensions()
@@ -376,6 +379,9 @@ func fixZeroDimensionPhotos(c *gin.Context) {
 
 // forceFixPhotoByIdApi 强制修复指定ID的照片/视频
 func forceFixPhotoByIdApi(c *gin.Context) {
+	if err := requireAdmin(currentUser(c)); err != nil {
+		panic(err.Error())
+	}
 	var req IdReq
 	if err := c.BindJSON(&req); err != nil {
 		l.Error("Can't bind request:", err)

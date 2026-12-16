@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"time"
 
+	"mpm-go/model"
+
 	"github.com/spf13/viper"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
@@ -15,7 +17,7 @@ var dbInstance *gorm.DB
 func init() {
 	l.Info("in db Init")
 	source := fetchDbSource()
-	l.Infof("start init mysql with %v", source)
+	l.Info("start init mysql")
 
 	db, err := gorm.Open(mysql.Open(source), &gorm.Config{
 		// Logger: tgorm.DefaultTRPCLogger,
@@ -44,8 +46,11 @@ func init() {
 	}
 
 	dbInstance = db
+	if err := dbInstance.AutoMigrate(&model.Session{}); err != nil {
+		panic(err.Error())
+	}
 
-	l.Infof("finish init mysql with %s", source)
+	l.Info("finish init mysql")
 	// return nil
 }
 

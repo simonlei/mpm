@@ -119,7 +119,6 @@
 import { ref, computed } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import axios from 'axios'
-import { useUserStore } from '@/stores/user'
 import { usePhotoFilterStore } from '@/stores/photo-filter'
 import {
   DIRECTORY_UPLOAD_CONCURRENCY,
@@ -134,7 +133,6 @@ interface UploadFile {
   [key: string]: any
 }
 
-const userStore = useUserStore()
 const photoFilter = usePhotoFilterStore()
 const files = ref<UploadFile[]>([])
 const directoryFiles = ref<UploadFile[]>([])
@@ -235,10 +233,9 @@ const uploadFile = async (file: File) => {
   appendPhotoUpload(formData, file)
 
   await axios.post('/api/uploadPhoto', formData, {
+    withCredentials: true,
     headers: {
-      'Content-Type': 'multipart/form-data',
-      'Signature': userStore.signature,
-      'Account': userStore.account
+      'Content-Type': 'multipart/form-data'
     }
   })
 }

@@ -31,6 +31,7 @@ class PreferencesManager @Inject constructor(
     private object PreferencesKeys {
         val SERVER_URL = stringPreferencesKey(Constants.PREF_SERVER_URL)
         val ACCOUNT = stringPreferencesKey(Constants.PREF_ACCOUNT)
+        val TOKEN = stringPreferencesKey(Constants.PREF_TOKEN)
         val SIGNATURE = stringPreferencesKey(Constants.PREF_SIGNATURE)
         val IMAGE_QUALITY = stringPreferencesKey(Constants.PREF_IMAGE_QUALITY)
         val THEME_MODE = stringPreferencesKey(Constants.PREF_THEME_MODE)
@@ -73,17 +74,17 @@ class PreferencesManager @Inject constructor(
         }
     }
     
-    // 签名
-    val signature: Flow<String?> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.SIGNATURE]
+    val token: Flow<String?> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.TOKEN]
     }
     
-    suspend fun setSignature(signature: String?) {
+    suspend fun setToken(token: String?) {
         dataStore.edit { preferences ->
-            if (signature != null) {
-                preferences[PreferencesKeys.SIGNATURE] = signature
+            preferences.remove(PreferencesKeys.SIGNATURE)
+            if (token != null) {
+                preferences[PreferencesKeys.TOKEN] = token
             } else {
-                preferences.remove(PreferencesKeys.SIGNATURE)
+                preferences.remove(PreferencesKeys.TOKEN)
             }
         }
     }
@@ -125,6 +126,7 @@ class PreferencesManager @Inject constructor(
     suspend fun clearAuth() {
         dataStore.edit { preferences ->
             preferences.remove(PreferencesKeys.ACCOUNT)
+            preferences.remove(PreferencesKeys.TOKEN)
             preferences.remove(PreferencesKeys.SIGNATURE)
         }
     }

@@ -19,6 +19,9 @@ interface MpmApiService {
     suspend fun checkPassword(
         @Body request: LoginRequest
     ): ApiResponse<LoginResponse>
+
+    @POST("/api/logout")
+    suspend fun logout(): ApiResponse<Boolean>
     
     /**
      * 获取照片列表

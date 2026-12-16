@@ -22,7 +22,7 @@ class DataStoreDebugHelper @Inject constructor(
      * 打印所有存储的配置
      */
     suspend fun printAllPreferences(): String {
-        val signature = preferencesManager.signature.first()
+        val token = preferencesManager.token.first()
         val account = preferencesManager.account.first()
         val serverUrl = preferencesManager.serverUrl.first()
         
@@ -30,7 +30,7 @@ class DataStoreDebugHelper @Inject constructor(
             appendLine("=== DataStore Preferences ===")
             appendLine("Server URL: $serverUrl")
             appendLine("Account: $account")
-            appendLine("Signature: ${signature?.take(20)}...")
+            appendLine("Token: ${token?.take(8)}...")
             appendLine("===========================")
         }
     }

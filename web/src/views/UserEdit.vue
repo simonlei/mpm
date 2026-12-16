@@ -74,6 +74,12 @@ const save = async (payload: UserWritePayload) => {
   try {
     const res = await createOrUpdateUserApi(payload)
     if (res.code === 0) {
+      if (payload.passwd && payload.id && payload.id === userStore.user?.id) {
+        userStore.logout()
+        MessagePlugin.success('密码已更新，请重新登录')
+        router.push('/login')
+        return
+      }
       if (payload.id && payload.id === userStore.user?.id) {
         userStore.patchUser({ name: payload.name, is_admin: payload.is_admin })
       }

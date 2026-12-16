@@ -139,8 +139,8 @@ data class TreeNode(
  * 登录响应
  */
 data class LoginResponse(
-    @SerializedName("signature")
-    val signature: String,
+    @SerializedName("token")
+    val token: String,
     
     @SerializedName("account")
     val account: String

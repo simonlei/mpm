@@ -11,6 +11,7 @@ object Constants {
     // 本地存储Key
     const val PREF_SERVER_URL = "server_url"
     const val PREF_ACCOUNT = "account"
+    const val PREF_TOKEN = "token"
     const val PREF_SIGNATURE = "signature"
     const val PREF_IMAGE_QUALITY = "image_quality"
     const val PREF_THEME_MODE = "theme_mode"

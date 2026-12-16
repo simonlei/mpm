@@ -6,6 +6,7 @@
           v-if="profile"
           mode="edit"
           :initial="profile"
+          :show-admin="false"
           :submitting="saving"
           @submit="save"
         />
@@ -16,12 +17,14 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import UserForm from '@/components/UserForm.vue'
 import { createOrUpdateUserApi, loadUserApi, type ManagedUser } from '@/api'
 import type { UserWritePayload } from '@/user/form'
 import { useUserStore } from '@/stores/user'
 
+const router = useRouter()
 const userStore = useUserStore()
 const loading = ref(false)
 const saving = ref(false)
@@ -63,9 +66,15 @@ const save = async (payload: UserWritePayload) => {
   try {
     const res = await createOrUpdateUserApi(payload)
     if (res.code === 0) {
-      userStore.patchUser({ name: payload.name, is_admin: payload.is_admin })
+      if (payload.passwd) {
+        userStore.logout()
+        MessagePlugin.success('密码已更新，请重新登录')
+        router.push('/login')
+        return
+      }
+      userStore.patchUser({ name: payload.name })
       if (profile.value) {
-        profile.value = { ...profile.value, name: payload.name, is_admin: payload.is_admin }
+        profile.value = { ...profile.value, name: payload.name }
       }
       MessagePlugin.success('提交成功')
     }
